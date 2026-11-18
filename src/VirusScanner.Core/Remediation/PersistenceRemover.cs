@@ -13,8 +13,12 @@ public sealed class PersistenceRemover(AppPaths p)
     static readonly Dictionary<string, string> WinlogonDefaults = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Shell"] = "explorer.exe",
-        ["Userinit"] = @"C:\Windows\system32\userinit.exe,",
+        ["Userinit"] = DefaultUserinit,
     };
+
+    /// <summary>Windows may live on another drive; never hard-code C:\Windows here (a wrong Userinit blocks logon).</summary>
+    public static string DefaultUserinit => Path.Combine(Environment.SystemDirectory, "userinit.exe") + ",";
+    static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe); // never resolve system tools via the app folder
 
     public IReadOnlyList<RemovalRecord> List() => JsonStore.Load(Store, () => new List<RemovalRecord>());
 
@@ -53,13 +57,13 @@ public sealed class PersistenceRemover(AppPaths p)
                 using var k = OpenKey(e.Location, writable: true);
                 backup = k.GetValue("Start")?.ToString();
                 k.SetValue("Start", 4, RegistryValueKind.DWord);
-                _ = ProcessRunner.RunAsync("sc.exe", ["stop", e.Name], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
+                _ = ProcessRunner.RunAsync(Sys("sc.exe"), ["stop", e.Name], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
                 action = "Servis devre dışı bırakıldı ve durduruldu";
                 break;
             }
             case PersistenceKind.ScheduledTask:
             {
-                var r = ProcessRunner.RunAsync("schtasks.exe", ["/Change", "/TN", e.Name, "/Disable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
+                var r = ProcessRunner.RunAsync(Sys("schtasks.exe"), ["/Change", "/TN", e.Name, "/Disable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
                 if (r.ExitCode != 0) throw new InvalidOperationException("Görev devre dışı bırakılamadı: " + (r.StdErr + r.StdOut).Trim());
                 action = "Zamanlanmış görev devre dışı bırakıldı";
                 break;
@@ -114,7 +118,7 @@ public sealed class PersistenceRemover(AppPaths p)
                 break;
             }
             case PersistenceKind.ScheduledTask:
-                ProcessRunner.RunAsync("schtasks.exe", ["/Change", "/TN", e.Name, "/Enable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
+                ProcessRunner.RunAsync(Sys("schtasks.exe"), ["/Change", "/TN", e.Name, "/Enable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
                 break;
             case PersistenceKind.StartupFolder:
                 new Quarantine(p).Restore(Guid.Parse(rec.Backup!));

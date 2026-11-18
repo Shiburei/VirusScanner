@@ -36,6 +36,9 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
                     ["-C", "-w", "-f", $"--threads={Environment.ProcessorCount}", "--scan-list", compiledRules, list],
                     BatchTimeout, ct, outputEncoding: new UTF8Encoding(false));
                 if (r.TimedOut) throw new TimeoutException("YARA zaman aşımına uğradı");
+                // Unloadable rules exit non-zero with no matches: never report that as "clean".
+                if (r.ExitCode != 0 && string.IsNullOrWhiteSpace(r.StdOut))
+                    throw new InvalidOperationException("YARA çalışamadı: " + (r.StdErr.Trim() is { Length: > 0 } err ? err : $"çıkış kodu {r.ExitCode}"));
                 all.AddRange(ParseOutput(r.StdOut, null));
             }
             finally { File.Delete(list); }

@@ -79,7 +79,7 @@ public sealed class PersistenceCollector(
         if (k is null) return;
         if (k.GetValue("Shell") is string shell && !shell.Trim().Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
             list.Add(Entry(PersistenceKind.Winlogon, $@"{HklmName}\{sub}", "Shell", shell));
-        if (k.GetValue("Userinit") is string ui && !ui.Trim().TrimEnd(',').Equals(@"C:\Windows\system32\userinit.exe", StringComparison.OrdinalIgnoreCase))
+        if (k.GetValue("Userinit") is string ui && !ui.Trim().TrimEnd(',').Equals(Path.Combine(Environment.SystemDirectory, "userinit.exe"), StringComparison.OrdinalIgnoreCase))
             list.Add(Entry(PersistenceKind.Winlogon, $@"{HklmName}\{sub}", "Userinit", ui));
     }
 

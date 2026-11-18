@@ -44,5 +44,6 @@ public static class Services
 
     /// <summary>Opens a file/URL through Explorer so the browser does not inherit our admin token.</summary>
     public static void OpenUnelevated(string target) =>
-        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { target }, UseShellExecute = false });
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+            { ArgumentList = { target }, UseShellExecute = false });
 }

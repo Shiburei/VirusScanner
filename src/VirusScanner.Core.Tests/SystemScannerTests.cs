@@ -14,8 +14,83 @@ sealed class FakeEngine(Action<IReadOnlyList<string>>? onCall = null) : IFileEng
     {
         lock (Seen) Seen.AddRange(paths);
         onCall?.Invoke(paths);
-        IReadOnlyList<Detection> d = paths.Where(p => Path.GetFileName(p).StartsWith("bad")).Select(p => new Detection("Fake", p, "Test.Bad", true)).ToList();
+        IReadOnlyList<Detection> d = paths.Where(p => Path.GetFileName(p).StartsWith("bad")).Select(p => new Detection("Fake", p, "Test.Bad", true))
+            .Concat(paths.Where(p => Path.GetFileName(p).StartsWith("sus")).Select(p => new Detection("Fake", p, "Rule.Sus", false))).ToList();
         return Task.FromResult(d);
+    }
+}
+
+sealed class ThrowingEngine(Exception ex) : IFileEngine
+{
+    public string Name => "Throwing";
+    public Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct) => throw ex;
+}
+
+sealed class CountingVt(VtResult result) : IVtLookup
+{
+    public int Calls;
+    public Task<VtResult> LookupAsync(string sha256, CancellationToken ct) { Interlocked.Increment(ref Calls); return Task.FromResult(result); }
+}
+
+public class SystemScannerReviewFixTests
+{
+    static readonly IProgress<ScanProgress> NoProgress = new SyncProgress<ScanProgress>(_ => { });
+    static ScanRequest Custom(string root) => new(ScanKind.Custom, root, new HashSet<string> { "ClamAV" });
+
+    static SystemScanner Scanner(AppPaths p, IReadOnlyList<IFileEngine> engines, IVtLookup? vt = null) =>
+        new(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet(engines, [])), [], vt, () => [], () => []);
+
+    [Theory]
+    [InlineData(typeof(TimeoutException))]
+    [InlineData(typeof(System.Net.Sockets.SocketException))]
+    [InlineData(typeof(InvalidOperationException))]
+    public async Task EngineCrash_MarksEngineFailed_ScanContinues(Type exType)
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllText(Path.Combine(root, "bad1.exe"), "x");
+        var report = await Scanner(p, [new ThrowingEngine((Exception)Activator.CreateInstance(exType)!), new FakeEngine()])
+            .RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Contains(report.EngineRuns, r => r.Engine == "Throwing" && r.Status == EngineStatus.Failed);
+        Assert.Single(report.Results, r => r.Verdict == Verdict.Malicious);
+    }
+
+    [Fact]
+    public async Task VtQuotaExhausted_StopsAfterFirst_AndIsReported()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        for (int i = 0; i < 3; i++) File.WriteAllText(Path.Combine(root, $"sus{i}.exe"), $"x{i}");
+        var vt = new CountingVt(VtResult.Unavailable("VirusTotal kotası doldu"));
+        var report = await Scanner(p, [new FakeEngine()], vt).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Equal(1, vt.Calls);
+        Assert.Contains(report.EngineRuns, r => r.Engine == "VirusTotal" && r.Status == EngineStatus.Failed && r.Error!.Contains("kota"));
+    }
+
+    [Fact]
+    public async Task HashOnlyFiles_UncheckedByVt_AreListed()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        using (var fs = File.Create(Path.Combine(root, "big.bin"))) fs.SetLength(201L * 1024 * 1024);
+        var report = await Scanner(p, [new FakeEngine()]).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Contains(report.Unreadable, u => u.Contains("big.bin") && u.Contains("200 MB"));
+    }
+
+    [Fact]
+    public async Task ExtensionMismatch_OnEveryScannedFile_IsSuspicious()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllBytes(Path.Combine(root, "fatura.pdf"), [(byte)'M', (byte)'Z', 0, 0, 1, 2, 3]);
+        var report = await Scanner(p, [new FakeEngine()]).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        var r = Assert.Single(report.Results);
+        Assert.Equal(Verdict.Suspicious, r.Verdict);
+        Assert.Contains(r.Heuristics, h => h.Code == "EXT_MISMATCH");
     }
 }
 

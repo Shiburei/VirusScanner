@@ -31,15 +31,31 @@ public static class EngineSetup
 
 public static class LaunchOnly
 {
-    public static bool Eset(AppPaths p) => Launch(p, "esetonlinescanner*.exe");
-    public static bool Housecall(AppPaths p) => Launch(p, "HousecallLauncher*.exe");
+    /// <returns>null when started; otherwise a Turkish reason.</returns>
+    public static string? Eset(AppPaths p) => Launch(p, "esetonlinescanner*.exe", "ESET");
+    public static string? Housecall(AppPaths p) => Launch(p, "HousecallLauncher*.exe", "Trend Micro");
 
-    static bool Launch(AppPaths p, string pattern)
+    static string? Launch(AppPaths p, string pattern, string vendor)
     {
         var exe = EngineLocator.InEngines(p, pattern);
-        if (exe is null) return false;
+        if (exe is null) return "engines klasöründe yok";
+        if (SignatureGate.Check(exe, vendor) is { } why) return why;
         Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = p.Engines });
-        return true;
+        return null;
+    }
+}
+
+/// <summary>
+/// engines\ is user-writable while we run as admin, so every executable is re-verified right before it is started
+/// (spec S23: "kullanmadan önce imzasını doğrula").
+/// </summary>
+public static class SignatureGate
+{
+    public static string? Check(string exe, string vendor)
+    {
+        var s = Analysis.SignatureChecker.Check(exe, onlineRevocation: false);
+        if (s.Status == SignatureStatus.Valid && s.Signer?.Contains(vendor, StringComparison.OrdinalIgnoreCase) == true) return null;
+        return $"imza doğrulanamadı ({s.Status}, {s.Signer ?? "imzalayan yok"}; beklenen: {vendor}); çalıştırılmadı";
     }
 }
 
@@ -47,12 +63,14 @@ abstract class ExternalScannerBase : ISystemScanner
 {
     public abstract string Name { get; }
     protected abstract string Pattern { get; }
+    protected abstract string Vendor { get; }
     public bool IsAvailable(AppPaths p) => EngineLocator.InEngines(p, Pattern) != null;
 
     public async Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct)
     {
         var exe = EngineLocator.InEngines(p, Pattern);
         if (exe is null) return new(Name, EngineStatus.Skipped, [], null, $"{Name} bulunamadı ({Pattern} engines klasöründe yok)");
+        if (SignatureGate.Check(exe, Vendor) is { } why) return new(Name, EngineStatus.Failed, [], null, why);
         Directory.CreateDirectory(p.Logs);
         try { return await RunCoreAsync(p, exe, kind, ct); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -70,6 +88,7 @@ sealed class MsrtScanner : ExternalScannerBase
 {
     public override string Name => "MSRT";
     protected override string Pattern => "Windows-KB890830-x64*.exe";
+    protected override string Vendor => "Microsoft";
 
     protected override async Task<EngineRun> RunCoreAsync(AppPaths p, string exe, ScanKind kind, CancellationToken ct)
     {
@@ -98,6 +117,7 @@ sealed class AdwCleanerScanner : ExternalScannerBase
 {
     public override string Name => "AdwCleaner";
     protected override string Pattern => "adwcleaner*.exe";
+    protected override string Vendor => "Malwarebytes";
     const string LogDir = @"C:\AdwCleaner\Logs";
 
     protected override async Task<EngineRun> RunCoreAsync(AppPaths p, string exe, ScanKind kind, CancellationToken ct)
@@ -119,6 +139,7 @@ sealed class HitmanProScanner : ExternalScannerBase
 {
     public override string Name => "HitmanPro";
     protected override string Pattern => "HitmanPro*.exe";
+    protected override string Vendor => "Sophos";
 
     protected override async Task<EngineRun> RunCoreAsync(AppPaths p, string exe, ScanKind kind, CancellationToken ct)
     {
@@ -137,6 +158,7 @@ sealed class KvrtScanner : ExternalScannerBase
 {
     public override string Name => "KVRT";
     protected override string Pattern => "KVRT*.exe";
+    protected override string Vendor => "Kaspersky";
 
     protected override async Task<EngineRun> RunCoreAsync(AppPaths p, string exe, ScanKind kind, CancellationToken ct)
     {

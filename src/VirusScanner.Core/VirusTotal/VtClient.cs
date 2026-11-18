@@ -89,7 +89,7 @@ public sealed class VtClient : IVtLookup
             return ParseFile(doc.RootElement, sha256);
         }
         catch (VtError e) { return VtResult.Unavailable(e.Message); }
-        catch (JsonException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
     }
 
     public async Task<VtResult> LookupIpAsync(string ip, CancellationToken ct)
@@ -103,7 +103,7 @@ public sealed class VtClient : IVtLookup
             return ParseFile(doc.RootElement, ip) with { Permalink = $"https://www.virustotal.com/gui/ip-address/{ip}" };
         }
         catch (VtError e) { return VtResult.Unavailable(e.Message); }
-        catch (JsonException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
     }
 
     internal static VtResult ParseFile(JsonElement root, string sha256)

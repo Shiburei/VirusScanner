@@ -45,6 +45,15 @@ public class YaraEngineTests
     }
 
     [Fact, Trait("Category", "Integration")]
+    public async Task CorruptCompiledRules_Throws()
+    {
+        using var t = TestUtil.TempDir();
+        File.WriteAllText(t.File("bad.yarc"), "not compiled rules");
+        var e = new YaraEngine(EngineLocator.YaraExe()!, t.File("bad.yarc"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => e.ScanFilesAsync([@"C:\Windows\System32\cmd.exe"], CancellationToken.None));
+    }
+
+    [Fact, Trait("Category", "Integration")]
     public async Task ManyFiles_Batches()
     {
         using var t = TestUtil.TempDir();

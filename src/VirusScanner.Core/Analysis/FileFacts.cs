@@ -30,7 +30,7 @@ public sealed record FileFacts(string Path, long Size, string Md5, string Sha1, 
         var head = new byte[16];
         int n = fs.Read(head);
         var type = DetectType(head.AsSpan(0, n), () => ZipEntryNames(path));
-        var (mismatch, reason) = Mismatch(path, type);
+        var (mismatch, reason) = ExtensionCheck(path, type);
 
         List<string> urls = [], ips = [], regs = [];
         if (extractStrings)
@@ -105,7 +105,7 @@ public sealed record FileFacts(string Path, long Size, string Md5, string Sha1, 
         return z.Entries.Select(e => e.FullName).ToList();
     }
 
-    static (bool, string?) Mismatch(string path, string type)
+    public static (bool Mismatch, string? Reason) ExtensionCheck(string path, string type)
     {
         var name = System.IO.Path.GetFileName(path);
         if (name.Contains('‮')) return (true, "dosya adında sağdan-sola (RLO) karakteri var");

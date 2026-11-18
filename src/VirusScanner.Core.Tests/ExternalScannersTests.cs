@@ -85,6 +85,42 @@ public class ExternalScannersTests
         }
     }
 
+    [Theory]
+    [InlineData("cmd")]     // valid Microsoft signature, wrong vendor for AdwCleaner
+    [InlineData("random")]  // unsigned
+    public async Task Scanner_WrongOrMissingSignature_RefusesToRun(string kind)
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        var exe = Path.Combine(p.Engines, "adwcleaner.exe");
+        if (kind == "cmd") File.Copy(@"C:\Windows\System32\cmd.exe", exe);
+        else File.WriteAllBytes(exe, [(byte)'M', (byte)'Z', 1, 2, 3]);
+        var s = ExternalScanners.All.Single(x => x.Name == "AdwCleaner");
+        var r = await s.RunAsync(p, ScanKind.Quick, CancellationToken.None);
+        Assert.Equal(EngineStatus.Failed, r.Status);
+        Assert.Contains("imza", r.Error);
+    }
+
+    [Fact]
+    public void ChildProcessJob_ContainsAddedProcess()
+    {
+        using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            ChildProcessJob.Add(proc);
+            Assert.True(ChildProcessJob.Contains(proc));
+        }
+        finally { proc.Kill(); }
+    }
+
+    [Fact]
+    public async Task ProcessRunner_PutsChildInJob()
+    {
+        var r = await ProcessRunner.RunAsync("cmd.exe", ["/c", "echo x"], TimeSpan.FromSeconds(10), CancellationToken.None);
+        Assert.True(r.InJob);
+    }
+
     [Fact]
     public void CopyUserScanners_CopiesAndNeverTouchesSource()
     {

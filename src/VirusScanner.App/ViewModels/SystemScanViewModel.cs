@@ -230,9 +230,9 @@ public sealed partial class SystemScanViewModel : ObservableObject
     }
 
     [RelayCommand]
-    void LaunchEset() { if (!LaunchOnly.Eset(Services.Paths)) Status = "ESET Online Scanner engines klasöründe yok."; }
+    void LaunchEset() { if (LaunchOnly.Eset(Services.Paths) is { } why) Status = "ESET Online Scanner: " + why; }
 
     [RelayCommand]
-    void LaunchHousecall() { if (!LaunchOnly.Housecall(Services.Paths)) Status = "Housecall engines klasöründe yok."; }
+    void LaunchHousecall() { if (LaunchOnly.Housecall(Services.Paths) is { } why) Status = "Housecall: " + why; }
 }
 #pragma warning restore MVVMTK0045

@@ -88,6 +88,13 @@ public class VtClientTests
     }
 
     [Fact]
+    public async Task Lookup_UnexpectedBody_Unavailable()
+    {
+        var (c, _, _) = Client((_, _) => FakeHandler.Json("{\"data\":{}}"));
+        Assert.Equal(VtStatus.Unavailable, (await c.LookupAsync(Sha, CancellationToken.None)).Status);
+    }
+
+    [Fact]
     public async Task RateLimit_FifthRequestWaits60s()
     {
         var (c, h, t) = Client((_, _) => FakeHandler.Json(Fixture("vt-file-found.json")));

@@ -3,7 +3,7 @@ using System.Text;
 
 namespace VirusScanner.Core;
 
-public sealed record ProcessResult(int ExitCode, string StdOut, string StdErr, bool TimedOut);
+public sealed record ProcessResult(int ExitCode, string StdOut, string StdErr, bool TimedOut, bool InJob = false);
 
 public static class ProcessRunner
 {
@@ -20,6 +20,7 @@ public static class ProcessRunner
         foreach (var a in args) psi.ArgumentList.Add(a);
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"{exe} başlatılamadı");
+        var inJob = ChildProcessJob.Add(p);
         var outTask = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var errTask = p.StandardError.ReadToEndAsync(CancellationToken.None);
 
@@ -34,6 +35,6 @@ public static class ProcessRunner
             await p.WaitForExitAsync(CancellationToken.None);
             if (!timedOut) throw;
         }
-        return new ProcessResult(p.ExitCode, await outTask, await errTask, timedOut);
+        return new ProcessResult(p.ExitCode, await outTask, await errTask, timedOut, inJob);
     }
 }

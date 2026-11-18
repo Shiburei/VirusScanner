@@ -154,6 +154,11 @@ public class PersistenceRemoverTests
             new PersistenceRemover(new AppPaths(t.Path)).Remove(entry);
             using var k2 = Registry.CurrentUser.OpenSubKey(sub)!;
             Assert.Equal("explorer.exe", k2.GetValue("Shell"));
+
+            using (var k = Registry.CurrentUser.CreateSubKey(sub)) k.SetValue("Userinit", @"X:\evil.exe,");
+            new PersistenceRemover(new AppPaths(t.Path)).Remove(entry with { Name = "Userinit", Command = @"X:\evil.exe," });
+            using var k3 = Registry.CurrentUser.OpenSubKey(sub)!;
+            Assert.Equal(Path.Combine(Environment.SystemDirectory, "userinit.exe") + ",", k3.GetValue("Userinit"));
         }
         finally { Registry.CurrentUser.DeleteSubKeyTree(TestRoot, false); }
     }

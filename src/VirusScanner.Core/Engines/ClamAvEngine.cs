@@ -41,6 +41,7 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
         var psi = new ProcessStartInfo(Path.Combine(clamDir, "clamd.exe")) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = clamDir };
         psi.ArgumentList.Add($"--config-file={conf}");
         var proc = Process.Start(psi) ?? throw new InvalidOperationException("clamd başlatılamadı");
+        ChildProcessJob.Add(proc); // dies with the app even if the window is closed mid-scan
         var engine = new ClamAvEngine(proc, port);
 
         var deadline = DateTime.UtcNow.AddSeconds(120);
