@@ -1,0 +1,13 @@
+bin/
+obj/
+publish/
+/VirusScanner.exe
+/engines/
+/rules/
+/quarantine/
+/reports/
+/data/
+.superpowers/
+*.user
+.vs/
+TestResults/

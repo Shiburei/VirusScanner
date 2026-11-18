@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="VirusScanner.Core.Tests/VirusScanner.Core.Tests.csproj" />
+  <Project Path="VirusScanner.Core/VirusScanner.Core.csproj" />
+</Solution>
