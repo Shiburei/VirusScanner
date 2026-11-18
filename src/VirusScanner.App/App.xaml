@@ -12,6 +12,16 @@
             <local:VerdictBrushConverter x:Key="VerdictBrush" />
             <local:VerdictTextConverter x:Key="VerdictText" />
 
+            <!-- Brand accent: the logo's purple (#4F46E5) replaces the Windows accent blue in this app only.
+                 Fluent picks lighter shades in the dark theme and darker ones in the light theme. -->
+            <Color x:Key="{x:Static SystemColors.AccentColorDark3Key}">#2A2380</Color>
+            <Color x:Key="{x:Static SystemColors.AccentColorDark2Key}">#352DAA</Color>
+            <Color x:Key="{x:Static SystemColors.AccentColorDark1Key}">#4038C8</Color>
+            <Color x:Key="{x:Static SystemColors.AccentColorKey}">#4F46E5</Color>
+            <Color x:Key="{x:Static SystemColors.AccentColorLight1Key}">#6A62F0</Color>
+            <Color x:Key="{x:Static SystemColors.AccentColorLight2Key}">#7C74F5</Color>
+            <Color x:Key="{x:Static SystemColors.AccentColorLight3Key}">#A29CF9</Color>
+
             <SolidColorBrush x:Key="CleanBrush" Color="#1A7F37" />
             <SolidColorBrush x:Key="SuspiciousBrush" Color="#B25E00" />
             <SolidColorBrush x:Key="MaliciousBrush" Color="#C62828" />

@@ -31,10 +31,10 @@
                     <DataGridTextColumn Header="Motor" Binding="{Binding Name}" />
                     <DataGridTextColumn Header="Durum" Binding="{Binding State}" />
                     <DataGridTextColumn Header="Sürüm / veri" Binding="{Binding Detail}" Width="*" />
-                    <DataGridTemplateColumn Header="">
+                    <DataGridTemplateColumn Header="" Width="52">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <TextBlock Visibility="{Binding Link, Converter={StaticResource NullToCollapsed}}" HorizontalAlignment="Center" Margin="10,0"
+                                <TextBlock Visibility="{Binding Link, Converter={StaticResource NullToCollapsed}}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" ToolTip="İndirme sayfasını aç">
                                     <Hyperlink NavigateUri="{Binding Link}" RequestNavigate="OpenLink" TextDecorations="{x:Null}">&#xE896;</Hyperlink>
                                 </TextBlock>
