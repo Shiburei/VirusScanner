@@ -37,6 +37,30 @@ public class ExternalParsersTests
     }
 
     [Fact]
+    public void HitmanPro_Clean_CookiesIgnored_NoDetections()
+    {
+        var log = ExternalParsers.ReadLog(Fx("hitmanpro-clean.log"));
+        Assert.Contains("Cookies", log);
+        Assert.Empty(ExternalParsers.HitmanPro(log));
+    }
+
+    [Fact]
+    public void HitmanPro_Detected_ParsesNameAndPath()
+    {
+        var d = Assert.Single(ExternalParsers.HitmanPro(ExternalParsers.ReadLog(Fx("hitmanpro-detected.log"))));
+        Assert.Equal(@"C:\Users\user\AppData\Local\Temp\svch0st.exe", d.Target);
+        Assert.Equal("Gen:Variant.Zusy.512345 (Bitdefender)", d.ThreatName);
+        Assert.Equal("HitmanPro", d.Engine);
+    }
+
+    [Fact]
+    public void HitmanPro_ThreatCountWithoutSection_FallsBack()
+    {
+        var log = ExternalParsers.ReadLog(Fx("hitmanpro-clean.log")).Replace("Threats . . . . . . . : 0", "Threats . . . . . . . : 2");
+        Assert.Contains("2 tespit", Assert.Single(ExternalParsers.HitmanPro(log)).ThreatName);
+    }
+
+    [Fact]
     public void AdwCleaner_CountWithoutParsableLines_FallsBackToSummary()
     {
         var log = File.ReadAllText(Fx("adwcleaner-clean.txt")).Replace("# Detected: 0", "# Detected: 2");
