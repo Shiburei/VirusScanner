@@ -34,8 +34,9 @@
                     <DataGridTemplateColumn Header="">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <TextBlock Visibility="{Binding Link, Converter={StaticResource NullToCollapsed}}">
-                                    <Hyperlink NavigateUri="{Binding Link}" RequestNavigate="OpenLink">indirme sayfası</Hyperlink>
+                                <TextBlock Visibility="{Binding Link, Converter={StaticResource NullToCollapsed}}" HorizontalAlignment="Center" Margin="10,0"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" ToolTip="İndirme sayfasını aç">
+                                    <Hyperlink NavigateUri="{Binding Link}" RequestNavigate="OpenLink" TextDecorations="{x:Null}">&#xE896;</Hyperlink>
                                 </TextBlock>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
