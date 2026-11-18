@@ -25,7 +25,8 @@ public sealed partial class EngineChoice(string name, bool available, string hin
     public string Name { get; } = name;
     public bool Available { get; } = available;
     public string Hint { get; } = hint;
-    [ObservableProperty] bool _isChecked = available;
+    // KVRT waits for the user in its own window, so it is opt-in per scan.
+    [ObservableProperty] bool _isChecked = available && name != "KVRT";
 }
 
 public sealed partial class SystemScanViewModel : ObservableObject

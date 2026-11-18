@@ -17,6 +17,12 @@ public partial class DashboardPage : UserControl
     {
         InitializeComponent();
         Loaded += async (_, _) => await RefreshAsync();
+        Services.UpdateStatusChanged += () => Dispatcher.InvokeAsync(async () =>
+        {
+            UpdateStatus.Text = UpdateStatusText();
+            UpdateBtn.IsEnabled = !Services.Updating;
+            if (!Services.Updating && IsLoaded) await RefreshAsync();
+        });
     }
 
     public async Task RefreshAsync()
@@ -71,10 +77,15 @@ public partial class DashboardPage : UserControl
         ("Housecall", "HousecallLauncher*.exe", "https://www.trendmicro.com/en_us/forHome/products/housecall.html"),
     ];
 
-    static string UpdateStatusText() => "";
+    static string UpdateStatusText()
+    {
+        var s = Services.Updates.State;
+        string T(DateTimeOffset? d) => d?.ToLocalTime().ToString("dd.MM HH:mm") ?? "hiç";
+        var times = $"Son güncelleme — ClamAV: {T(s.ClamAv)} · YARA: {T(s.Yara)} · IP listeleri: {T(s.Intel)}";
+        return Services.UpdateStatus.Length == 0 ? times : $"{(Services.Updating ? "Güncelleniyor: " : "")}{Services.UpdateStatus}\n{times}";
+    }
 
-    void Update(object sender, RoutedEventArgs e) =>
-        MessageBox.Show("Güncelleme bir sonraki adımda eklenecek.", "VirusScanner");
+    void Update(object sender, RoutedEventArgs e) => _ = Services.RunUpdatesAsync(force: true);
 
     async void ImportScanners(object sender, RoutedEventArgs e)
     {

@@ -1,0 +1,109 @@
+using System.IO.Compression;
+using System.Net;
+using Microsoft.Extensions.Time.Testing;
+using Microsoft.Win32;
+using VirusScanner.Core.Engines;
+using VirusScanner.Core.SystemInfo;
+
+namespace VirusScanner.Core.Tests;
+
+public class UpdateServiceTests
+{
+    static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-11-18T12:00:00Z");
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(23, false)]
+    [InlineData(25, true)]
+    public void IsDue_Cases(int? hoursAgo, bool due) =>
+        Assert.Equal(due, UpdateService.IsDue(hoursAgo is null ? null : Now.AddHours(-hoursAgo.Value), TimeSpan.FromHours(24), Now));
+
+    static UpdateService Service(AppPaths p, Func<HttpRequestMessage, int, HttpResponseMessage> respond) =>
+        new(p, new HttpClient(new FakeHandler(respond)), new FakeTimeProvider(Now));
+
+    [Fact]
+    public async Task Kvrt_BadSignature_NotInstalled()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        var s = Service(p, (_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([(byte)'M', (byte)'Z', 1, 2, 3]) });
+        var line = await s.UpdateKvrtAsync(CancellationToken.None);
+        Assert.False(File.Exists(Path.Combine(p.Engines, "KVRT.exe")));
+        Assert.Contains("imza", line);
+    }
+
+    [Fact]
+    public async Task Intel_DownloadsAllLists()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        var s = Service(p, (req, _) => FakeHandler.Json(req.RequestUri!.Host switch
+        {
+            var h when h.Contains("spamhaus") => "{\"cidr\":\"1.2.3.0/24\",\"sblid\":\"SBL1\"}",
+            var h when h.Contains("abuse.ch") => "# feodo\n9.9.9.1\n",
+            _ => "9.9.9.2\n",
+        }));
+        await s.UpdateIntelAsync(CancellationToken.None);
+        Assert.Equal(3, Directory.GetFiles(p.Intel).Length);
+        Assert.Equal(3, Network.ThreatIntel.Load(p).Count);
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task YaraCompileFails_KeepsOldCompiled()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        var compiled = EngineFactory.CompiledRulesPath(p);
+        File.WriteAllText(compiled, "old");
+        var zipBytes = new MemoryStream();
+        using (var z = new ZipArchive(zipBytes, ZipArchiveMode.Create, true))
+        using (var w = new StreamWriter(z.CreateEntry("packages/core/yara-rules-core.yar").Open()))
+            w.Write("rule broken { condition: this is not yara }");
+        var s = Service(p, (_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zipBytes.ToArray()) });
+        var line = await s.UpdateYaraAsync(CancellationToken.None);
+        Assert.Equal("old", File.ReadAllText(compiled));
+        Assert.Contains("derlenemedi", line);
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Yara_GoodRules_Compiled()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        var zipBytes = new MemoryStream();
+        using (var z = new ZipArchive(zipBytes, ZipArchiveMode.Create, true))
+        using (var w = new StreamWriter(z.CreateEntry("packages/core/yara-rules-core.yar").Open()))
+            w.Write("rule ok_rule { strings: $a = \"EICAR-STANDARD\" condition: $a }");
+        var s = Service(p, (_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zipBytes.ToArray()) });
+        await s.UpdateYaraAsync(CancellationToken.None);
+        Assert.True(File.Exists(EngineFactory.CompiledRulesPath(p)));
+        Assert.NotNull(JsonStore.Load<UpdateState?>(Path.Combine(p.Data, "state.json"), () => null)?.Yara);
+    }
+}
+
+public class ContextMenuTests
+{
+    [Fact]
+    public void ContextMenu_EnableDisable_TestRoot()
+    {
+        var sub = $@"Software\VirusScannerTest\{Guid.NewGuid():N}\Classes";
+        using var root = Registry.CurrentUser.CreateSubKey(sub);
+        try
+        {
+            Assert.False(ContextMenu.IsEnabled(root));
+            ContextMenu.Enable(@"C:\Apps\VirusScanner.exe", root);
+            Assert.True(ContextMenu.IsEnabled(root));
+            using (var cmd = root.OpenSubKey(@"*\shell\VirusScanner\command")!)
+                Assert.Equal("\"C:\\Apps\\VirusScanner.exe\" --analyze \"%1\"", cmd.GetValue(""));
+            using (var dir = root.OpenSubKey(@"Directory\shell\VirusScanner\command")!)
+                Assert.Equal("\"C:\\Apps\\VirusScanner.exe\" --scan \"%1\"", dir.GetValue(""));
+            ContextMenu.Disable(root);
+            Assert.False(ContextMenu.IsEnabled(root));
+            Assert.Null(root.OpenSubKey(@"*\shell\VirusScanner"));
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(sub, false); }
+    }
+}

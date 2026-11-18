@@ -17,7 +17,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         Instance = this;
         SourceInitialized += (_, _) => EnableElevatedFileDrop();
-        Loaded += (_, _) => { if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0; FirstRun.MaybeAskVtKey(this); };
+        Loaded += (_, _) =>
+        {
+            if (Nav.SelectedIndex < 0) Nav.SelectedIndex = 0;
+            FirstRun.MaybeAskVtKey(this);
+            _ = Services.RunUpdatesAsync(force: false);
+        };
     }
 
     public T Page<T>(string tag) where T : FrameworkElement, new()

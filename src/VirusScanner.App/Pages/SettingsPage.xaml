@@ -24,7 +24,9 @@
                 <Button Content="Seçileni kaldır" Click="RemoveExclusion" Padding="12,4" />
             </StackPanel>
 
-            <StackPanel x:Name="MorePanels" />
+            <TextBlock Text="Gezgin sağ tık menüsü" Style="{StaticResource SectionTitle}" Margin="0,24,0,6" />
+            <CheckBox x:Name="ContextMenuBox" Content="Dosya ve klasörlerde &quot;VirusScanner ile tara&quot; göster" Checked="ToggleContextMenu" Unchecked="ToggleContextMenu" />
+            <TextBlock Text="Windows 11'de yeni menüde görünmez; 'Daha fazla seçenek göster' (Shift+F10) altında çıkar." Style="{StaticResource Muted}" Margin="0,4,0,0" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

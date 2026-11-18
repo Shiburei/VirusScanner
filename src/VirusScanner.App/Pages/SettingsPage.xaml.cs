@@ -20,6 +20,18 @@ public partial class SettingsPage : UserControl
             : "Anahtar kayıtlı (Windows DPAPI ile şifreli saklanıyor).";
         var ex = new Exclusions(Services.Paths);
         ExclusionList.ItemsSource = ex.Paths.Select(p => "Klasör: " + p).Concat(ex.Hashes.Select(h => "Hash: " + h)).ToList();
+        _loading = true;
+        ContextMenuBox.IsChecked = Core.SystemInfo.ContextMenu.IsEnabled();
+        _loading = false;
+    }
+
+    bool _loading;
+
+    void ToggleContextMenu(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (ContextMenuBox.IsChecked == true) Core.SystemInfo.ContextMenu.Enable(Environment.ProcessPath!);
+        else Core.SystemInfo.ContextMenu.Disable();
     }
 
     void AddExclusion(object sender, RoutedEventArgs e)
