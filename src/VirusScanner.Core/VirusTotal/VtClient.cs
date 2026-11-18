@@ -92,6 +92,20 @@ public sealed class VtClient : IVtLookup
         catch (JsonException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
     }
 
+    public async Task<VtResult> LookupIpAsync(string ip, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, $"{Api}/ip_addresses/{ip}"), ct);
+            if (resp.StatusCode == HttpStatusCode.NotFound) return new VtResult(VtStatus.NotFound, 0, 0, 0, [], null, null);
+            if (!resp.IsSuccessStatusCode) return VtResult.Unavailable($"VirusTotal hatası: HTTP {(int)resp.StatusCode}");
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            return ParseFile(doc.RootElement, ip) with { Permalink = $"https://www.virustotal.com/gui/ip-address/{ip}" };
+        }
+        catch (VtError e) { return VtResult.Unavailable(e.Message); }
+        catch (JsonException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
+    }
+
     internal static VtResult ParseFile(JsonElement root, string sha256)
     {
         var attr = root.GetProperty("data").GetProperty("attributes");

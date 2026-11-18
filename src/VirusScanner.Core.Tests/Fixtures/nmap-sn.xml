@@ -1,0 +1,6 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<nmaprun scanner="nmap" args="nmap -sn -oX - 192.168.1.0/24" version="7.993">
+<host><status state="up" reason="arp-response"/><address addr="192.168.1.1" addrtype="ipv4"/><address addr="AA:BB:CC:00:00:01" addrtype="mac" vendor="TP-Link"/><hostnames><hostname name="router.lan" type="PTR"/></hostnames></host>
+<host><status state="up" reason="arp-response"/><address addr="192.168.1.20" addrtype="ipv4"/><address addr="AA:BB:CC:00:00:02" addrtype="mac" vendor="Synology"/><hostnames/></host>
+<runstats><finished time="1763400000"/><hosts up="2" down="252" total="254"/></runstats>
+</nmaprun>

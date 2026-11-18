@@ -31,6 +31,7 @@ public partial class MainWindow : Window
         "dashboard" => Page<DashboardPage>("dashboard"),
         "system" => Page<SystemScanPage>("system"),
         "file" => Page<FileAnalysisPage>("file"),
+        "network" => Page<NetworkPage>("network"),
         "quarantine" => Page<QuarantinePage>("quarantine"),
         "history" => Page<HistoryPage>("history"),
         "settings" => Page<SettingsPage>("settings"),
