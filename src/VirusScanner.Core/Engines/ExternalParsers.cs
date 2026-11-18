@@ -20,15 +20,18 @@ public static class ExternalParsers
 
     static IEnumerable<string> Lines(string s) => s.Replace("\r", "").Split('\n');
 
-    static readonly Regex MsrtFound = new(@"^\s*Found\s+(\S+?)[,!]?(\s|$)", RegexOptions.CultureInvariant);
+    // Real MSRT 5.146 log: "Threat Detected: X, not removed." followed by "file://…" lines; the summary repeats
+    // "Found X, not removed." without paths. Older logs put the paths under "Found X".
+    static readonly Regex MsrtFound = new(@"^\s*(?:Threat Detected:|Found)\s+(\S+?)[,!]?(\s|$)", RegexOptions.CultureInvariant);
     static readonly Regex Resource = new(@"file://(.+)$", RegexOptions.CultureInvariant);
 
     public static IReadOnlyList<Detection> Msrt(string log)
     {
         var res = new List<Detection>();
+        var withPaths = new HashSet<string>();
         string? threat = null;
         bool hadResource = false;
-        void Close() { if (threat != null && !hadResource) res.Add(new("MSRT", "MSRT", threat, true)); }
+        void Close() { if (threat != null && !hadResource && !withPaths.Contains(threat)) res.Add(new("MSRT", "MSRT", threat, true)); }
         foreach (var line in Lines(log))
         {
             var f = MsrtFound.Match(line);
@@ -44,6 +47,7 @@ public static class ExternalParsers
             {
                 res.Add(new("MSRT", r.Groups[1].Value.Trim(), threat, true));
                 hadResource = true;
+                withPaths.Add(threat);
             }
         }
         Close();

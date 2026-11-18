@@ -14,7 +14,8 @@ public sealed record FileFacts(string Path, long Size, string Md5, string Sha1, 
     const int MaxItems = 100;
 
     static readonly HashSet<string> PeExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".exe", ".dll", ".sys", ".scr", ".com", ".cpl", ".ocx", ".drv", ".efi", ".mui", ".ax" };
+        { ".exe", ".dll", ".sys", ".scr", ".com", ".cpl", ".ocx", ".drv", ".efi", ".mui", ".ax",
+          ".node", ".pyd", ".winmd" }; // native modules of Node.js / Python and WinRT metadata are PE files by design
 
     static readonly Regex DoubleExt = new(@"\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|mp[34]|zip)\.(exe|scr|com|bat|cmd|js|jse|vbs|vbe|hta|ps1|lnk)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

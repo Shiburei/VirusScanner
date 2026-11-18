@@ -39,6 +39,13 @@ public class FileFactsTests
         Assert.True(FileFacts.Compute(t.File(name)).ExtensionMismatch);
     }
 
+    [Theory]
+    [InlineData("skia.win32-x64-msvc.node")] // Node.js native module (a DLL)
+    [InlineData("_ssl.pyd")]                  // Python extension module (a DLL)
+    [InlineData("Windows.Foundation.winmd")]
+    public void NativeModuleExtensions_AreNotMismatch(string name) =>
+        Assert.False(FileFacts.ExtensionCheck(name, "pe").Mismatch);
+
     [Fact]
     public void RealExe_NoMismatch()
     {

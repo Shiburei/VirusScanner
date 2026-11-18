@@ -21,6 +21,16 @@ public class ExternalParsersTests
     }
 
     [Fact]
+    public void Msrt_RealDetectionLog_PathsUnderThreatDetected()
+    {
+        var d = ExternalParsers.Msrt(ExternalParsers.ReadLog(Fx("msrt-detected-real.log")));
+        Assert.Equal(2, d.Count);
+        Assert.All(d, x => Assert.Equal("Virus:DOS/EICAR_Test_File", x.ThreatName));
+        Assert.Contains(d, x => x.Target == @"C:\Users\user\AppData\Local\Temp\vs-e2e\eicar.com");
+        Assert.DoesNotContain(d, x => x.Target == "MSRT");
+    }
+
+    [Fact]
     public void ReadLog_DecodesUtf16WithoutBom() => Assert.Contains("No infection found.", ExternalParsers.ReadLog(Fx("msrt-clean.log")));
 
     [Fact]
