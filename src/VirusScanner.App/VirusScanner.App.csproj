@@ -9,6 +9,8 @@
     <AssemblyName>VirusScanner</AssemblyName>
     <RootNamespace>VirusScanner.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF windows without an Icon fall back to the exe icon, so this one line covers title bar and taskbar too -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>VirusScanner</Product>
     <Version>1.0.0</Version>
     <!-- WPF0001: Fluent ThemeMode is marked experimental -->
