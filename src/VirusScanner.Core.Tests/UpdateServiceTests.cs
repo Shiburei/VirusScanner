@@ -33,12 +33,15 @@ public class UpdateServiceTests
         Assert.Contains("imza", line);
     }
 
-    const string MsrtLink = "https://download.microsoft.com/download/2/c/5/2c563b99-54d9-4d85-a82b-45d3cd2f53ce/Windows-KB890830-x64-V5.146.exe";
+    // Real URL as published on the download page (2026-11): the path repeats itself and this exact form is the one that returns 200.
+    const string MsrtLink = "https://download.microsoft.com/download/2/c/5/2c563b99-54d9-4d85-a82b-45d3cd2f53ce/Windows-KB890830-x64-V2/c/5/2c563b99-54d9-4d85-a82b-45d3cd2f53ce/Windows-KB890830-x64-V5.146.exe";
 
     [Fact]
     public void Msrt_LinkParsedFromDetailsPage()
     {
-        var html = "<script>{\"url\":\"https://download.microsoft.com/download/2/c/5/2c563b99-54d9-4d85-a82b-45d3cd2f53ce/Windows-KB890830-x64-V5.146.exe\",\"x\":\"Windows-KB890830-x64-V\"}</script>";
+        // Fragment copied from https://www.microsoft.com/en-us/download/details.aspx?id=9905
+        var html = "as a standalone tool available here for download.\",\"downloadFile\":[{\"isPrimary\":\"False\",\"name\":\"Windows-KB890830-x64-V5.146.exe\",\"url\":\""
+                   + MsrtLink + "\",\"size\":\"87720408\"},{\"isPrimary\":\"False\",\"name\":\"Windows-KB890830-V5.146.exe\",\"url\":\"https://download.microsoft.com/x/Windows-KB890830-V5.146.exe\"}]";
         Assert.Equal(MsrtLink, UpdateService.FindMsrtLink(html));
         Assert.Null(UpdateService.FindMsrtLink("<html>yok</html>"));
     }
@@ -57,7 +60,7 @@ public class UpdateServiceTests
         {
             urls.Add(req.RequestUri!.ToString());
             return req.RequestUri!.Host == "www.microsoft.com"
-                ? FakeHandler.Json($"<a href=\"{MsrtLink}\">indir</a>")
+                ? FakeHandler.Json($"\"name\":\"Windows-KB890830-x64-V5.146.exe\",\"url\":\"{MsrtLink}\",\"size\":\"1\"")
                 // Microsoft-signed but a different product (like MSERT behind the old fwlink)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(otherMsTool)) };
         });

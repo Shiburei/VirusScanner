@@ -121,10 +121,12 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
     public Task<string> UpdateKvrtAsync(CancellationToken ct) =>
         DownloadSignedAsync(KvrtUrl, "Kaspersky", Path.Combine(p.Engines, "KVRT.exe"), "KVRT", ct);
 
+    // The page embeds JSON {"name":"Windows-KB890830-x64-V5.x.exe","url":"..."}; the url is taken verbatim
+    // (in 2026-11 its odd-looking repeated path is the one that actually serves the file).
     static readonly System.Text.RegularExpressions.Regex MsrtLinkRx = new(
-        @"https://download\.microsoft\.com/download/[0-9a-f]/[0-9a-f]/[0-9a-f]/[0-9a-f-]{36}/Windows-KB890830-x64-V[\d.]+\.exe");
+        "\"name\":\"Windows-KB890830-x64-V[\\d.]+\\.exe\",\"url\":\"(https://download\\.microsoft\\.com/[^\"]+?\\.exe)\"");
 
-    public static string? FindMsrtLink(string html) => MsrtLinkRx.Match(html) is { Success: true } m ? m.Value : null;
+    public static string? FindMsrtLink(string html) => MsrtLinkRx.Match(html) is { Success: true } m ? m.Groups[1].Value : null;
 
     /// <summary>
     /// The old fwlink now serves the Microsoft Safety Scanner (MSERT), a different tool. The current MSRT link is read
