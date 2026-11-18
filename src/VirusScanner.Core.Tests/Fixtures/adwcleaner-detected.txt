@@ -1,0 +1,77 @@
+# -------------------------------
+# Malwarebytes AdwCleaner 8.8.1.639
+# -------------------------------
+# Build:    05-13-2026
+# Database: 2026-09-25.3 (Cloud)
+# Support:  https://help.malwarebytes.com/
+#
+# -------------------------------
+# Mode: Scan
+# -------------------------------
+# Start:    11-18-2026
+# Duration: 00:00:08
+# OS:       Windows 11 (Build 26100.9711)
+# Scanned:  32081
+# Detected: 3
+
+
+***** [ Services ] *****
+
+No malicious services found.
+
+***** [ Folders ] *****
+
+No malicious folders found.
+
+***** [ Files ] *****
+
+PUP.Optional.Legacy            C:\Users\Bora\AppData\Local\Temp\setup_helper.exe
+Adware.Elex                    C:\Program Files (x86)\Elex\elex.dll
+
+***** [ DLL ] *****
+
+No malicious DLLs found.
+
+***** [ WMI ] *****
+
+No malicious WMI found.
+
+***** [ Shortcuts ] *****
+
+No malicious shortcuts found.
+
+***** [ Tasks ] *****
+
+No malicious tasks found.
+
+***** [ Registry ] *****
+
+PUP.Optional.Conduit           HKCU\Software\Conduit
+
+***** [ Chromium (and derivatives) ] *****
+
+No malicious Chromium entries found.
+
+***** [ Chromium URLs ] *****
+
+No malicious Chromium URLs found.
+
+***** [ Firefox (and derivatives) ] *****
+
+No malicious Firefox entries found.
+
+***** [ Firefox URLs ] *****
+
+No malicious Firefox URLs found.
+
+***** [ Hosts File Entries ] *****
+
+No malicious hosts file entries found.
+
+***** [ Preinstalled Software ] *****
+
+No Preinstalled Software found.
+
+
+
+########## EOF - C:\AdwCleaner\Logs\AdwCleaner[S00].txt ##########

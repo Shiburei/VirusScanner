@@ -1,0 +1,76 @@
+# -------------------------------
+# Malwarebytes AdwCleaner 8.8.1.639
+# -------------------------------
+# Build:    05-13-2026
+# Database: 2026-09-25.3 (Cloud)
+# Support:  https://help.malwarebytes.com/
+#
+# -------------------------------
+# Mode: Scan
+# -------------------------------
+# Start:    11-18-2026
+# Duration: 00:00:08
+# OS:       Windows 11 (Build 26100.9711)
+# Scanned:  32081
+# Detected: 0
+
+
+***** [ Services ] *****
+
+No malicious services found.
+
+***** [ Folders ] *****
+
+No malicious folders found.
+
+***** [ Files ] *****
+
+No malicious files found.
+
+***** [ DLL ] *****
+
+No malicious DLLs found.
+
+***** [ WMI ] *****
+
+No malicious WMI found.
+
+***** [ Shortcuts ] *****
+
+No malicious shortcuts found.
+
+***** [ Tasks ] *****
+
+No malicious tasks found.
+
+***** [ Registry ] *****
+
+No malicious registry entries found.
+
+***** [ Chromium (and derivatives) ] *****
+
+No malicious Chromium entries found.
+
+***** [ Chromium URLs ] *****
+
+No malicious Chromium URLs found.
+
+***** [ Firefox (and derivatives) ] *****
+
+No malicious Firefox entries found.
+
+***** [ Firefox URLs ] *****
+
+No malicious Firefox URLs found.
+
+***** [ Hosts File Entries ] *****
+
+No malicious hosts file entries found.
+
+***** [ Preinstalled Software ] *****
+
+No Preinstalled Software found.
+
+
+
+########## EOF - C:\AdwCleaner\Logs\AdwCleaner[S00].txt ##########
