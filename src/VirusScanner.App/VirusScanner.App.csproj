@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <Resource Include="app.ico" />
+    <Resource Include="logo-yatay.png" />
   </ItemGroup>
 
   <ItemGroup>

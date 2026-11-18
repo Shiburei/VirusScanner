@@ -14,13 +14,10 @@
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <DockPanel Margin="8">
-                <DockPanel DockPanel.Dock="Top" Margin="6,10,6,18">
-                    <Image Source="pack://application:,,,/app.ico" Width="34" Height="34" Margin="0,0,10,0" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="VirusScanner" FontSize="17" FontWeight="Bold" />
-                        <TextBlock Text="Tara, analiz et, temizle." FontSize="11" Opacity="0.65" />
-                    </StackPanel>
-                </DockPanel>
+                <!-- The logo's lettering is dark, so it sits on a light card to stay readable in the dark theme -->
+                <Border DockPanel.Dock="Top" Margin="2,4,2,14" Padding="10,8" CornerRadius="8" Background="White">
+                    <Image Source="pack://application:,,,/logo-yatay.png" RenderOptions.BitmapScalingMode="HighQuality" />
+                </Border>
 
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" FontSize="11" Opacity="0.55" Margin="10,8,6,4" />
 
