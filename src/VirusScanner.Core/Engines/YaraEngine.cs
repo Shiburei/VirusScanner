@@ -1,0 +1,61 @@
+using System.Text;
+
+namespace VirusScanner.Core.Engines;
+
+public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngine
+{
+    const int BatchSize = 500;
+    static readonly TimeSpan BatchTimeout = TimeSpan.FromMinutes(30);
+
+    public string Name => "YARA";
+
+    public static async Task<string> CompileAsync(string yaracExe, IReadOnlyList<string> ruleFiles, string outPath, CancellationToken ct)
+    {
+        var tmp = outPath + ".tmp";
+        var r = await ProcessRunner.RunAsync(yaracExe, ["-w", .. ruleFiles, tmp], TimeSpan.FromMinutes(10), ct);
+        if (r.ExitCode != 0 || !File.Exists(tmp))
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+            throw new InvalidOperationException("YARA kuralları derlenemedi: " + (r.StdErr + r.StdOut).Trim());
+        }
+        File.Move(tmp, outPath, overwrite: true); // a failed compile never replaces the previous rules
+        return outPath;
+    }
+
+    public async Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        var all = new List<Detection>();
+        foreach (var batch in paths.Chunk(BatchSize))
+        {
+            var list = Path.Combine(Path.GetTempPath(), $"vs-yara-{Guid.NewGuid():N}.txt");
+            try
+            {
+                // yara64 on Windows reads --scan-list as UTF-16LE (no BOM); this also covers non-ASCII paths.
+                await File.WriteAllLinesAsync(list, batch, new UnicodeEncoding(false, false), ct);
+                var r = await ProcessRunner.RunAsync(yaraExe,
+                    ["-C", "-w", "-f", $"--threads={Environment.ProcessorCount}", "--scan-list", compiledRules, list],
+                    BatchTimeout, ct, outputEncoding: new UTF8Encoding(false));
+                if (r.TimedOut) throw new TimeoutException("YARA zaman aşımına uğradı");
+                all.AddRange(ParseOutput(r.StdOut, null));
+            }
+            finally { File.Delete(list); }
+        }
+        return all;
+    }
+
+    public static IReadOnlyList<Detection> ParseOutput(string stdout, IReadOnlyDictionary<string, string>? pathMap)
+    {
+        var res = new List<Detection>();
+        foreach (var raw in stdout.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            var sp = line.IndexOf(' ');
+            if (sp <= 0) continue;
+            var rule = line[..sp];
+            var path = line[(sp + 1)..];
+            if (pathMap != null && pathMap.TryGetValue(path, out var real)) path = real;
+            res.Add(new Detection("YARA", path, rule, false));
+        }
+        return res;
+    }
+}
