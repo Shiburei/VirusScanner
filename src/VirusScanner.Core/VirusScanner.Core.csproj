@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="PeNet" Version="6.1.2" />
+    <PackageReference Include="System.Management" Version="11.0.0" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
   </ItemGroup>

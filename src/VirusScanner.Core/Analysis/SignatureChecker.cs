@@ -9,16 +9,17 @@ public static class SignatureChecker
     const uint TRUST_E_NOSIGNATURE = 0x800B0100, TRUST_E_SUBJECT_FORM_UNKNOWN = 0x800B0003, TRUST_E_PROVIDER_UNKNOWN = 0x800B0001;
     const uint CERT_E_REVOKED = 0x800B010C, CERT_E_REVOCATION_FAILURE = 0x800B010E, CRYPT_E_REVOCATION_OFFLINE = 0x80092013, CRYPT_E_NO_REVOCATION_CHECK = 0x80092012;
 
-    public static SignatureInfo Check(string path)
+    /// <param name="onlineRevocation">false for bulk checks: skips CRL/OCSP network round-trips (a revoked cert is then only caught if cached).</param>
+    public static SignatureInfo Check(string path, bool onlineRevocation = true)
     {
         try
         {
-            var r = VerifyEmbedded(path, revocation: true);
+            var r = VerifyEmbedded(path, revocation: onlineRevocation);
             if (IsRevocationUnknown(r)) r = VerifyEmbedded(path, revocation: false); // offline: still trust the chain
             if (r == 0) return new(SignatureStatus.Valid, SignerOf(path), ThumbprintOf(path), false);
             if (r == CERT_E_REVOKED) return new(SignatureStatus.Revoked, SignerOf(path), ThumbprintOf(path), false);
             if (r is TRUST_E_NOSIGNATURE or TRUST_E_SUBJECT_FORM_UNKNOWN or TRUST_E_PROVIDER_UNKNOWN)
-                return CheckCatalog(path) ?? new(SignatureStatus.Unsigned, null, null, false);
+                return CheckCatalog(path, onlineRevocation) ?? new(SignatureStatus.Unsigned, null, null, false);
             return new(SignatureStatus.Invalid, SignerOf(path), ThumbprintOf(path), false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -58,7 +59,7 @@ public static class SignatureChecker
         finally { Marshal.DestroyStructure<WINTRUST_FILE_INFO>(pFile); Marshal.FreeHGlobal(pFile); }
     }
 
-    static SignatureInfo? CheckCatalog(string path)
+    static SignatureInfo? CheckCatalog(string path, bool onlineRevocation)
     {
         if (!CryptCATAdminAcquireContext2(out var hAdmin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0)) return null;
         try
@@ -94,7 +95,7 @@ public static class SignatureChecker
                     try
                     {
                         Marshal.StructureToPtr(cat, pCat, false);
-                        var r = Verify(WTD_CHOICE_CATALOG, pCat, revocation: true);
+                        var r = Verify(WTD_CHOICE_CATALOG, pCat, revocation: onlineRevocation);
                         if (IsRevocationUnknown(r)) r = Verify(WTD_CHOICE_CATALOG, pCat, revocation: false);
                         var signer = SignerOf(ci.wszCatalogFile);
                         var thumb = ThumbprintOf(ci.wszCatalogFile);
