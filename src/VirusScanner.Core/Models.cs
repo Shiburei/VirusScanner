@@ -44,7 +44,8 @@ public sealed record ScanReport(Guid Id, ScanKind Kind, DateTimeOffset StartedAt
     IReadOnlyList<NetworkFinding> Network,
     IReadOnlyList<string> Unreadable,
     ScanStats Stats,
-    Analysis.FileReport? File = null);
+    Analysis.FileReport? File = null,
+    bool Cancelled = false);
 
 public interface IFileEngine
 {
