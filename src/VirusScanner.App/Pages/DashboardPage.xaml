@@ -1,0 +1,47 @@
+<UserControl x:Class="VirusScanner.App.Pages.DashboardPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,12,0">
+            <TextBlock Text="Pano" Style="{StaticResource PageTitle}" />
+
+            <Border x:Name="RtBanner" CornerRadius="8" Padding="16,12" Background="{StaticResource MaliciousBrush}" Visibility="Collapsed" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Gerçek zamanlı koruma yok — bu program sadece istediğinde tarar." Foreground="White" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="RtDetail" Foreground="White" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="RtOk" CornerRadius="8" Padding="16,12" Background="{StaticResource CleanBrush}" Visibility="Collapsed" Margin="0,0,0,12">
+                <TextBlock x:Name="RtOkText" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </Border>
+
+            <TextBlock Text="Son tarama" Style="{StaticResource SectionTitle}" />
+            <TextBlock x:Name="LastScan" Style="{StaticResource Muted}" />
+
+            <DockPanel Margin="0,12,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="UpdateBtn" Content="Güncelle" Click="Update" Padding="14,4" Margin="0,0,8,0" />
+                    <Button Content="Tarayıcıları içe aktar…" Click="ImportScanners" Padding="14,4" />
+                </StackPanel>
+                <TextBlock Text="Motorlar" Style="{StaticResource SectionTitle}" Margin="0" />
+            </DockPanel>
+            <TextBlock x:Name="UpdateStatus" Style="{StaticResource Muted}" Margin="0,4,0,0" />
+            <DataGrid x:Name="EngineGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,8,0,0">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Motor" Binding="{Binding Name}" />
+                    <DataGridTextColumn Header="Durum" Binding="{Binding State}" />
+                    <DataGridTextColumn Header="Sürüm / veri" Binding="{Binding Detail}" Width="*" />
+                    <DataGridTemplateColumn Header="">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Visibility="{Binding Link, Converter={StaticResource NullToCollapsed}}">
+                                    <Hyperlink NavigateUri="{Binding Link}" RequestNavigate="OpenLink">indirme sayfası</Hyperlink>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

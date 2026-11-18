@@ -16,6 +16,14 @@
                 <Hyperlink NavigateUri="https://www.virustotal.com/gui/my-apikey" RequestNavigate="OpenLink">API anahtarımı nereden alırım?</Hyperlink>
             </TextBlock>
 
+            <TextBlock Text="Hariç tutulanlar" Style="{StaticResource SectionTitle}" Margin="0,24,0,6" />
+            <TextBlock Text="Bu klasörler ve hash'ler taramalarda atlanır. 'Yanlış pozitif' dediğin dosyaların hash'i buraya eklenir." Style="{StaticResource Muted}" />
+            <ListBox x:Name="ExclusionList" Height="180" Margin="0,8,0,0" SelectionMode="Extended" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Klasör ekle…" Click="AddExclusion" Padding="12,4" Margin="0,0,8,0" />
+                <Button Content="Seçileni kaldır" Click="RemoveExclusion" Padding="12,4" />
+            </StackPanel>
+
             <StackPanel x:Name="MorePanels" />
         </StackPanel>
     </ScrollViewer>

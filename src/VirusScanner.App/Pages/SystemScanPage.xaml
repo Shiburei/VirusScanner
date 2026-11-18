@@ -1,0 +1,129 @@
+<UserControl x:Class="VirusScanner.App.Pages.SystemScanPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Sistem Taraması" Style="{StaticResource PageTitle}" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
+                    <TextBlock Text="Profil" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <RadioButton Content="Hızlı — süreçler, başlangıç öğeleri, Temp/AppData/İndirilenler" IsChecked="{Binding Quick}" Margin="0,2" />
+                    <RadioButton Content="Tam — tüm sabit sürücüler" IsChecked="{Binding Full}" Margin="0,2" />
+                    <StackPanel Orientation="Horizontal" Margin="0,2">
+                        <RadioButton Content="Özel:" IsChecked="{Binding Custom}" VerticalAlignment="Center" />
+                        <TextBox Text="{Binding CustomPath, UpdateSourceTrigger=PropertyChanged}" Width="280" Margin="8,0" />
+                        <Button Content="Gözat…" Command="{Binding BrowseFolderCommand}" Padding="10,2" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
+                    <TextBlock Text="Motorlar" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding Engines}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding Available}" Margin="0,2" ToolTip="{Binding Hint}">
+                                    <TextBlock><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /> <Run Text="{Binding Hint, Mode=OneWay}" FontSize="11" /></TextBlock>
+                                </CheckBox>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Content="ESET Online Scanner'ı aç" Command="{Binding LaunchEsetCommand}" Padding="10,2" Margin="0,0,8,0" />
+                        <Button Content="Housecall'u aç" Command="{Binding LaunchHousecallCommand}" Padding="10,2" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <Button Content="Taramayı başlat" Command="{Binding StartCommand}" Padding="16,6" Margin="0,0,8,0" FontWeight="SemiBold"
+                        IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}" />
+                <Button Command="{Binding PauseResumeCommand}" Padding="16,6" Margin="0,0,8,0" IsEnabled="{Binding IsRunning}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Content" Value="Duraklat" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPaused}" Value="True"><Setter Property="Content" Value="Devam et" /></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="İptal" Command="{Binding CancelCommand}" Padding="16,6" IsEnabled="{Binding IsRunning}" />
+            </StackPanel>
+            <StackPanel Margin="0,10,0,0">
+                <DockPanel>
+                    <ProgressBar DockPanel.Dock="Right" Width="160" Height="6" IsIndeterminate="True" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock><Run Text="{Binding Phase, Mode=OneWay}" FontWeight="SemiBold" />  <Run Text="{Binding Counter, Mode=OneWay}" /></TextBlock>
+                </DockPanel>
+                <TextBlock Text="{Binding Current}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <TextBlock Text="{Binding Status}" Foreground="{StaticResource SuspiciousBrush}" Visibility="{Binding Status, Converter={StaticResource NullToCollapsed}}" TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+
+        <TabControl Margin="0,12,0,0" Visibility="{Binding Report, Converter={StaticResource NullToCollapsed}}">
+            <TabItem Header="Bulgular">
+                <DockPanel Margin="4">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,4,0,8">
+                        <Button Content="Karantinaya al" Command="{Binding QuarantineSelectedCommand}" Padding="10,3" Margin="0,0,6,6" />
+                        <Button Content="Süreci sonlandır ve karantinaya al" Command="{Binding KillAndQuarantineSelectedCommand}" Padding="10,3" Margin="0,0,6,6" />
+                        <Button Content="Yanlış pozitif" Command="{Binding MarkFalsePositiveCommand}" Padding="10,3" Margin="0,0,6,6" />
+                        <Button Content="VirusTotal'da sor" Command="{Binding AskVirusTotalCommand}" Padding="10,3" Margin="0,0,6,6" />
+                        <Button Content="HTML raporu aç" Command="{Binding OpenReportCommand}" Padding="10,3" Margin="0,0,6,6" />
+                    </WrapPanel>
+                    <DataGrid ItemsSource="{Binding Results}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" />
+                            <DataGridTextColumn Header="Karar" Binding="{Binding Item.Verdict, Converter={StaticResource VerdictText}}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Dosya" Binding="{Binding Item.Path}" IsReadOnly="True" Width="2*" />
+                            <DataGridTemplateColumn Header="Gerekçe" Width="3*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ItemsControl ItemsSource="{Binding Item.Reasons}">
+                                            <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Durum" Binding="{Binding Note}" IsReadOnly="True" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Başlangıçta çalışanlar">
+                <DockPanel Margin="4">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,4,0,8">
+                        <Button Content="Seçili öğeleri kaldır/devre dışı bırak" Command="{Binding RemovePersistenceCommand}" Padding="10,3" />
+                        <TextBlock Text="İmzasız olanlar üstte listelenir." Style="{StaticResource Muted}" Margin="12,4,0,0" />
+                    </WrapPanel>
+                    <DataGrid ItemsSource="{Binding Persistence}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" />
+                            <DataGridTextColumn Header="Tür" Binding="{Binding Item.Kind}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Ad" Binding="{Binding Item.Name}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Komut" Binding="{Binding Item.Command}" IsReadOnly="True" Width="2*" />
+                            <DataGridTextColumn Header="İmza" Binding="{Binding Item.Signature.Status}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="İmzalayan" Binding="{Binding Item.Signature.Signer}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Durum" Binding="{Binding Note}" IsReadOnly="True" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Motorlar">
+                <DataGrid ItemsSource="{Binding EngineRuns}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="4">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Motor" Binding="{Binding Engine}" />
+                        <DataGridTextColumn Header="Durum" Binding="{Binding Status}" />
+                        <DataGridTextColumn Header="Tespit" Binding="{Binding Detections.Count}" />
+                        <DataGridTextColumn Header="Not" Binding="{Binding Error}" Width="*" />
+                        <DataGridTextColumn Header="Log" Binding="{Binding LogPath}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Taranamayanlar">
+                <ListBox ItemsSource="{Binding Unreadable}" Margin="4" />
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</UserControl>

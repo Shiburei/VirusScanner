@@ -28,8 +28,11 @@ public partial class MainWindow : Window
 
     FrameworkElement Create(string tag) => tag switch
     {
-        "dashboard" => Page<ComingSoonPage>("dashboard"),
+        "dashboard" => Page<DashboardPage>("dashboard"),
+        "system" => Page<SystemScanPage>("system"),
         "file" => Page<FileAnalysisPage>("file"),
+        "quarantine" => Page<QuarantinePage>("quarantine"),
+        "history" => Page<HistoryPage>("history"),
         "settings" => Page<SettingsPage>("settings"),
         _ => Page<ComingSoonPage>(tag),
     };
@@ -50,6 +53,12 @@ public partial class MainWindow : Window
         for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--analyze") { AnalyzeFile(args[i + 1]); return; }
+            if (args[i] == "--scan")
+            {
+                Navigate("system");
+                _ = Page<SystemScanPage>("system").Vm.StartCustomAsync(args[i + 1]);
+                return;
+            }
         }
     }
 

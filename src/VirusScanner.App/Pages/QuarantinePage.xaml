@@ -1,0 +1,23 @@
+<UserControl x:Class="VirusScanner.App.Pages.QuarantinePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Karantina" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="Karantinadaki dosyalar şifreli saklanır ve çalıştırılamaz. Otomatik silinmezler." Style="{StaticResource Muted}" />
+            <StackPanel Orientation="Horizontal" Margin="0,10">
+                <Button Content="Geri yükle" Click="Restore" Padding="12,4" Margin="0,0,8,0" />
+                <Button Content="Kalıcı sil" Click="Delete" Padding="12,4" />
+                <TextBlock x:Name="Status" Style="{StaticResource Muted}" Margin="12,4,0,0" />
+            </StackPanel>
+        </StackPanel>
+        <DataGrid x:Name="Grid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Extended">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Tarih" Binding="{Binding QuarantinedAt, StringFormat=dd.MM.yyyy HH:mm}" />
+                <DataGridTextColumn Header="Tespit" Binding="{Binding ThreatName}" Width="*" />
+                <DataGridTextColumn Header="Orijinal yol" Binding="{Binding OriginalPath}" Width="2*" />
+                <DataGridCheckBoxColumn Header="Yeniden başlatmada silinecek" Binding="{Binding PendingDeleteOnReboot}" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>
