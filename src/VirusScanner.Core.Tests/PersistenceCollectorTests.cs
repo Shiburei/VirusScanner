@@ -36,7 +36,7 @@ public class CommandLineParserTests
 
 public class PersistenceCollectorTests
 {
-    const string TestRoot = @"Software\VirusScannerTest";
+    readonly string TestRoot = $@"Software\VirusScannerTest\{Guid.NewGuid():N}";
 
     [Fact]
     public void Collect_RunKey_FromOverride()
