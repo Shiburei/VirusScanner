@@ -19,6 +19,7 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
     static readonly TimeSpan Daily = TimeSpan.FromHours(24), KvrtMaxAge = TimeSpan.FromDays(7), MsrtMaxAge = TimeSpan.FromDays(35);
 
     readonly TimeProvider _time = time ?? TimeProvider.System;
+    Action<string, int>? _percent; // (detail, percent) for the running step; set only during a first-run RunAsync
     string StateFile => Path.Combine(p.Data, "state.json");
 
     public UpdateState State => JsonStore.Load(StateFile, () => new UpdateState(null, null, null));
@@ -32,16 +33,20 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
         var now = _time.GetUtcNow();
         var s = State;
         var lines = new List<string>();
+        // The first run downloads ~200 MB, so it shows percentages; routine updates keep the plain step label.
+        var firstRun = s == new UpdateState(null, null, null);
         async Task Step(bool due, string label, Func<CancellationToken, Task<string>> run)
         {
             if (!force && !due) return;
             progress?.Report(label + "…");
+            _percent = firstRun && progress is not null ? (detail, pct) => progress.Report($"{label}{detail}… %{pct}") : null;
             try { lines.Add(await run(ct)); }
             catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException or InvalidDataException)
             {
                 if (ct.IsCancellationRequested) throw;
                 lines.Add($"{label}: başarısız ({e.Message})");
             }
+            finally { _percent = null; }
         }
         await Step(IsDue(s.ClamAv, Daily, now), "ClamAV imzaları", UpdateClamAvAsync);
         await Step(IsDue(s.Yara, Daily, now), "YARA kuralları", UpdateYaraAsync);
@@ -69,16 +74,54 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
     {
         var dir = EngineLocator.ClamAvDir() ?? throw new InvalidOperationException("ClamAV bulunamadı");
         Directory.CreateDirectory(Path.Combine(dir, "database")); // a fresh portable copy ships without its database
-        var r = await ProcessRunner.RunAsync(Path.Combine(dir, "freshclam.exe"), [$"--config-file={Path.Combine(dir, "freshclam.conf")}"], TimeSpan.FromMinutes(20), ct, workDir: dir);
+        string db = ""; int last = -1;
+        var r = await ProcessRunner.RunAsync(Path.Combine(dir, "freshclam.exe"), [$"--config-file={Path.Combine(dir, "freshclam.conf")}"], TimeSpan.FromMinutes(20), ct, workDir: dir,
+            onOutput: _percent is not { } report ? null : line =>
+            {
+                if (FreshclamDatabase.Match(line) is { Success: true } m) { db = m.Groups[1].Value; last = -1; }
+                else if (FreshclamPercent(line) is { } pct && pct != last) { last = pct; report($" ({db})", pct); }
+            });
         if (r.ExitCode is not (0 or 1)) return $"ClamAV: güncellenemedi (freshclam çıkış kodu {r.ExitCode})";
         SaveState(s => s with { ClamAv = _time.GetUtcNow() });
         return r.ExitCode == 0 ? "ClamAV imzaları güncellendi" : "ClamAV imzaları zaten güncel";
     }
 
+    static readonly System.Text.RegularExpressions.Regex FreshclamDatabase = new(@"^(\w+) database available for (?:download|update)");
+    static readonly System.Text.RegularExpressions.Regex FreshclamBytes = new(@"([\d.]+)(B|KiB|MiB|GiB)/([\d.]+)(B|KiB|MiB|GiB)");
+
+    /// <summary>Percent from a freshclam progress line such as "Time: 0.2s, ETA: 5m [   ]   14.68KiB/22.36MiB".</summary>
+    public static int? FreshclamPercent(string line)
+    {
+        if (FreshclamBytes.Match(line) is not { Success: true } m) return null;
+        static double Bytes(string n, string unit) => double.Parse(n, System.Globalization.CultureInfo.InvariantCulture) *
+            unit switch { "KiB" => 1024, "MiB" => 1024 * 1024, "GiB" => 1024 * 1024 * 1024, _ => 1 };
+        var total = Bytes(m.Groups[3].Value, m.Groups[4].Value);
+        return total <= 0 ? null : (int)Math.Min(100, Bytes(m.Groups[1].Value, m.Groups[2].Value) * 100 / total);
+    }
+
+    /// <summary>Downloads <paramref name="url"/> into <paramref name="dst"/>, reporting percent to the first-run status line.</summary>
+    async Task DownloadAsync(string url, Stream dst, CancellationToken ct)
+    {
+        using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+        var total = resp.Content.Headers.ContentLength ?? 0;
+        await using var src = await resp.Content.ReadAsStreamAsync(ct);
+        var buf = new byte[81920];
+        long done = 0; int last = -1;
+        for (int n; (n = await src.ReadAsync(buf, ct)) > 0;)
+        {
+            await dst.WriteAsync(buf.AsMemory(0, n), ct);
+            done += n;
+            if (total > 0 && _percent is { } report && (int)(done * 100 / total) is var pct && pct != last) { last = pct; report("", pct); }
+        }
+    }
+
     public async Task<string> UpdateYaraAsync(CancellationToken ct)
     {
         var yarac = EngineLocator.YaracExe() ?? throw new InvalidOperationException("yarac64 bulunamadı");
-        var bytes = await http.GetByteArrayAsync(YaraForgeUrl, ct);
+        var ms = new MemoryStream();
+        await DownloadAsync(YaraForgeUrl, ms, ct);
+        var bytes = ms.ToArray();
         var forge = Path.Combine(p.Rules, "forge");
         var staging = forge + ".new";
         if (Directory.Exists(staging)) Directory.Delete(staging, true);
@@ -165,9 +208,8 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
         try
         {
             var tmp = Path.Combine(dir, Path.GetFileName(target));
-            await using (var src = await http.GetStreamAsync(url, ct))
             await using (var dst = File.Create(tmp))
-                await src.CopyToAsync(dst, ct);
+                await DownloadAsync(url, dst, ct);
             var sig = SignatureChecker.Check(tmp);
             if (sig.Status != SignatureStatus.Valid || sig.Signer?.Contains(signerMustContain, StringComparison.OrdinalIgnoreCase) != true)
                 return $"{label}: indirilen dosyanın imzası doğrulanamadı ({sig.Status}, {sig.Signer ?? "imzalayan yok"}); kurulmadı";

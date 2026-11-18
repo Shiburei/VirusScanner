@@ -18,6 +18,22 @@ public class UpdateServiceTests
     public void IsDue_Cases(int? hoursAgo, bool due) =>
         Assert.Equal(due, UpdateService.IsDue(hoursAgo is null ? null : Now.AddHours(-hoursAgo.Value), TimeSpan.FromHours(24), Now));
 
+    [Theory]
+    [InlineData("Time:    0.2s, ETA:  4m 15s [                         ]   17.34KiB/22.36MiB", 0)]
+    [InlineData("Time:   12.0s, ETA:    0s [=============            ]   11.18MiB/22.36MiB", 50)]
+    [InlineData("Time:   20.1s, ETA:    0s [=========================]   22.36MiB/22.36MiB", 100)]
+    [InlineData("daily database available for download (remote version: 28187)", null)]
+    public void FreshclamPercent_ParsesProgressLine(string line, int? pct) => Assert.Equal(pct, UpdateService.FreshclamPercent(line));
+
+    [Fact]
+    public async Task ProcessRunner_StreamsCarriageReturnSegments()
+    {
+        var got = new List<string>();
+        var r = await ProcessRunner.RunAsync("cmd.exe", ["/c", "(echo a)&(echo b)"], TimeSpan.FromSeconds(10), CancellationToken.None, onOutput: got.Add);
+        Assert.Equal(["a", "b"], got);
+        Assert.Equal("", r.StdOut);
+    }
+
     static UpdateService Service(AppPaths p, Func<HttpRequestMessage, int, HttpResponseMessage> respond) =>
         new(p, new HttpClient(new FakeHandler(respond)), new FakeTimeProvider(Now));
 
