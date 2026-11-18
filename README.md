@@ -1,0 +1,110 @@
+# VirusScanner
+
+Windows için tek exe'lik, isteğe bağlı çalışan bir virüs tarayıcı. Birkaç tanınmış tarama motorunu tek arayüzde birleştirir ve iki iş yapar:
+
+- **Sistem ve ağ taraması:** Bilgisayarı ve bağlı olduğun ağı istediğin zaman tarar (MSRT, AdwCleaner, HitmanPro gibi).
+- **Tek dosya analizi:** Bir dosyayı VirusTotal mantığıyla ayrıntılı inceler: hash'ler, imza, PE yapısı, içindeki URL/IP'ler, motor sonuçları.
+
+Arka planda çalışmaz: servis, zamanlanmış görev veya gerçek zamanlı koruma yoktur. Arayüz Türkçedir; açık/koyu tema Windows'u takip eder.
+
+> **Not:** Bu program gerçek zamanlı koruma sağlamaz. Bir antivirüsün yerine değil, yanında kullanılmak içindir.
+
+## Özellikler
+
+### Sistem taraması
+- **Profiller:** Hızlı (süreçler, başlangıç öğeleri, Temp/AppData/İndirilenler), Tam (tüm sabit sürücüler) ve Özel (seçilen klasör).
+- **Motorlar:** ClamAV, YARA (YARA-Forge kuralları), MSRT, AdwCleaner, HitmanPro ve KVRT. Hangilerinin çalışacağı her taramada seçilir.
+- **Başlangıç öğeleri:** Run anahtarları, servisler, zamanlanmış görevler, WMI ve Başlangıç klasörü listelenir; imzasızlar en üstte gösterilir.
+- **Kontrol:** Tarama duraklatılabilir ve iptal edilebilir. 200 MB üstü dosyalar sadece hash ile kontrol edilir.
+- **Ek düğmeler:** ESET Online Scanner ve Housecall kendi pencerelerinde açılır.
+
+### Dosya analizi
+- **Temel bilgiler:** MD5/SHA1/SHA256, gerçek dosya türü, uzantı uyuşmazlığı (çift uzantı, RLO karakteri).
+- **İmza:** Authenticode imzası, katalog imzaları dahil.
+- **PE yapısı:** Bölümler ve entropi, imphash, şüpheli API'ler, sürüm bilgisi.
+- **Kaplar:** Arşivlerin içi de taranır. Office makroları ve PDF JavaScript'i kontrol edilir.
+- **İçerik:** Dosyanın içindeki URL'ler, IP adresleri ve kayıt defteri yolları çıkarılır.
+- **VirusTotal:** Önce sadece hash sorulur. Dosya, ancak sen onaylarsan yüklenir.
+- **Erişim:** Dosyayı pencereye sürükleyip bırakabilir ya da Explorer'da sağ tık menüsünü kullanabilirsin.
+
+### Ağ taraması
+- **Bağlantılar:** Aktif bağlantılar (hangi süreç hangi IP'ye bağlı) abuse.ch Feodo, Emerging Threats ve Spamhaus DROP listeleriyle karşılaştırılır.
+- **Ele geçirilme belirtileri:** hosts dosyası, DNS, proxy ve yeni eklenen kök sertifikalar kontrol edilir.
+- **Wi-Fi:** Şifreleme türü kontrol edilir; açık ağ veya WEP için uyarı verilir.
+- **Yerel ağ:** nmap ile cihazlar bulunur ve riskli portlar (SMB, RDP, Telnet, VNC, UPnP) listelenir. Ağ "Genel" olarak işaretliyse önce uyarı gösterilir.
+
+### Karar mantığı
+| Karar | Ne zaman |
+|---|---|
+| **Zararlı** | ClamAV, MSRT, KVRT, HitmanPro veya AdwCleaner kesin tespit yaptıysa; ya da VirusTotal'da en az 5 motor tespit ettiyse |
+| **Şüpheli** | VirusTotal'da 1–4 motor; bir YARA eşleşmesi; ya da sezgisel puan ≥ 3 |
+| **Temiz** | Hiçbiri |
+
+Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli API'ler, uzantı uyuşmazlığı, Temp/AppData'dan başlangıçta çalışan imzasız exe, Office makrosu, PDF içinde aktif içerik ve şifreli arşiv. Geçerli bir imza puanı düşürür ama dosya yine taranır. Rapor her kararın gerekçesini yazar.
+
+### Tehdit bulununca
+- **Otomatik silme yok:** Hiçbir şey kendiliğinden silinmez. Dış tarayıcılar sadece tespit modunda çalışır.
+- **Karantina:** Seçtiğin dosyalar şifrelenip `quarantine\` klasörüne taşınır. Oradan geri yüklenebilir veya kalıcı silinebilir; ikisi de onay ister.
+- **Süreçler:** Çalışan zararlı bir süreç onayınla sonlandırılır. Kritik Windows süreçlerine (csrss, lsass vb.) asla dokunulmaz.
+- **Başlangıç öğeleri:** Kayıt defteri ve servis girdileri tek tek, onayla kaldırılır.
+- **Raporlar:** Her tarama HTML ve JSON olarak `reports\` klasörüne kaydedilir. Geçmiş sekmesinde iki tarama karşılaştırılabilir.
+
+### Güncelleme
+Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: ClamAV imzaları, YARA-Forge kuralları ve IP listeleri. Bunlara ek olarak:
+- KVRT 7 günden eskiyse resmi adresten yeniden indirilir.
+- MSRT 35 günden eskiyse resmi adresten yeniden indirilir.
+- İndirilen her exe'nin imzası kullanılmadan önce doğrulanır.
+- Diğer tarayıcıların sürümü Pano'da gösterilir; eskiyse indirme sayfasının bağlantısı verilir.
+
+## Güvenlik önlemleri
+- `engines\` içindeki her exe, çalıştırılmadan hemen önce Authenticode imzası ve beklenen üretici (Microsoft, Malwarebytes, Sophos, Kaspersky, ESET, Trend Micro) için yeniden kontrol edilir. Bu, MSRT yerine başka bir Microsoft aracının çalışmasını da engeller.
+- Başlatılan tüm alt süreçler (clamd, dış tarayıcılar), uygulama kapanınca kendiliğinden sonlanan bir Windows job object'ine bağlanır.
+- Uygulama yönetici olarak çalışır. Bağlantılar ise yönetici olmayan Explorer üzerinden açılır.
+- VirusTotal API anahtarı DPAPI ile şifrelenip saklanır.
+
+## Gereksinimler
+- Windows 10/11 x64
+- [ClamAV](https://www.clamav.net/downloads) (taşınabilir zip) ve [YARA](https://github.com/VirusTotal/yara/releases). Bunlar `PATH` içinde veya `%LOCALAPPDATA%\Programs\clamav-*` altında aranır.
+- [nmap](https://nmap.org/download) + Npcap (sadece yerel ağ taraması için)
+- İsteğe bağlı: bir [VirusTotal](https://www.virustotal.com) API anahtarı. İlk açılışta sorulur; anahtar yoksa VirusTotal özellikleri kapalı kalır, gerisi çalışır.
+- Dış tarayıcılar (MSRT, AdwCleaner, HitmanPro, ESET Online Scanner, Housecall) exe'nin içine gömülmez. Pano'daki **Tarayıcıları içe aktar…** düğmesiyle `engines\` klasörüne kopyalanırlar; orijinallerine dokunulmaz. KVRT ve MSRT'yi uygulama kendisi indirebilir.
+
+## Derleme
+.NET 10 SDK gerekir.
+
+```bash
+dotnet test src/VirusScanner.slnx
+```
+
+```bash
+dotnet publish src/VirusScanner.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
+```
+
+Çıkan `publish\VirusScanner.exe` dosyasını proje köküne kopyala. Uygulama, çalışma klasörlerini exe'nin yanında oluşturur.
+
+## Klasör düzeni
+```
+VirusScanner\
+├─ VirusScanner.exe   derlenmiş uygulama (git'te yok)
+├─ engines\           dış tarayıcılar
+├─ rules\             YARA kuralları ve derlenmiş hali
+├─ quarantine\        şifreli karantina dosyaları
+├─ reports\           HTML + JSON tarama raporları
+├─ data\              ayarlar, loglar, IP listeleri, VirusTotal anahtarı
+├─ docs\              tasarım ve uygulama planı
+└─ src\
+   ├─ VirusScanner.Core\        tarama, analiz, motorlar, ağ, karantina
+   ├─ VirusScanner.Core.Tests\  xUnit testleri ve gerçek log örnekleri
+   └─ VirusScanner.App\         WPF arayüz
+```
+
+Çalışma klasörleri ve exe `.gitignore` ile repodan dışarıda tutulur.
+
+## Teknoloji
+C# / .NET 10, WPF (Fluent tema), CommunityToolkit.Mvvm, PeNet, xUnit v3.
+
+## Bilinen sınırlar
+- Gerçek zamanlı koruma yok, dinamik analiz (sandbox) yok.
+- ClamAV ve YARA kullanıcının yazabildiği klasörlerde durduğu için imza kontrolünden geçirilemez.
+- MSRT bir klasörü hedef alamaz. Özel taramada hızlı modda, sadece Tam taramada tüm diskte çalışır.
+- KVRT kendi penceresinde çalışır; bulgular ve yapılan işlemler KVRT'nin kendi raporundadır.
