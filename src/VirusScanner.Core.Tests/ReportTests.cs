@@ -1,0 +1,82 @@
+using VirusScanner.Core.Reports;
+
+namespace VirusScanner.Core.Tests;
+
+public class ReportTests
+{
+    static ScanReport Report(DateTimeOffset at, IReadOnlyList<TargetResult>? results = null, IReadOnlyList<PersistenceEntry>? pers = null) =>
+        new(Guid.NewGuid(), ScanKind.Quick, at, at.AddMinutes(5), results ?? [], [], pers ?? [], [], [], new ScanStats(10, 0, 10));
+
+    static TargetResult Threat(string path, string name) =>
+        new(path, "aa", Verdict.Malicious, [$"ClamAV: {name}"], [new Detection("ClamAV", path, name, true)], [], null);
+
+    static PersistenceEntry Run(string name) =>
+        new(PersistenceKind.RunKey, @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", name, "x.exe", null, null);
+
+    [Fact]
+    public void Save_WritesJsonAndHtml_ListNewestFirst()
+    {
+        using var t = TestUtil.TempDir();
+        var store = new ReportStore(new AppPaths(t.Path));
+        var older = store.Save(Report(DateTimeOffset.Now.AddHours(-2)));
+        var newer = store.Save(Report(DateTimeOffset.Now, [Threat(@"C:\a.exe", "X")]));
+        Assert.True(File.Exists(Path.ChangeExtension(newer, ".html")));
+        var list = store.List();
+        Assert.Equal([newer, older], list.Select(x => x.JsonPath));
+        Assert.Equal(1, list[0].ThreatCount);
+        var back = store.Load(newer);
+        Assert.Equal(@"C:\a.exe", back.Results.Single().Path);
+    }
+
+    [Fact]
+    public void Save_FileReport_RoundTrips()
+    {
+        using var t = TestUtil.TempDir();
+        var store = new ReportStore(new AppPaths(t.Path));
+        var pe = Core.Analysis.PeAnalyzer.Analyze(@"C:\Windows\System32\cmd.exe")!;
+        var facts = Core.Analysis.FileFacts.Compute(@"C:\Windows\System32\cmd.exe");
+        var fr = new Core.Analysis.FileReport(facts, new SignatureInfo(SignatureStatus.Valid, "Microsoft", null, true), pe, null, [], [],
+            [], VtResult.NotFoundFor(facts.Sha256), Verdict.Clean, ["ok"]);
+        var r = Report(DateTimeOffset.Now) with { Kind = ScanKind.File, File = fr };
+        var back = store.Load(store.Save(r));
+        Assert.Equal(facts.Sha256, back.File!.Facts.Sha256);
+        Assert.Equal(pe.Sections.Count, back.File.Pe!.Sections.Count);
+        Assert.Equal(pe.VersionInfo.Count, back.File.Pe.VersionInfo.Count);
+    }
+
+    [Fact]
+    public void Html_EncodesPaths()
+    {
+        var html = HtmlReport.Render(Report(DateTimeOffset.Now, [Threat(@"C:\<script>.exe", "X")]));
+        Assert.Contains("&lt;script&gt;", html);
+        Assert.DoesNotContain("<script>.exe", html);
+    }
+
+    [Fact]
+    public void Html_ContainsVerdictReasons()
+    {
+        var html = HtmlReport.Render(Report(DateTimeOffset.Now, [Threat(@"C:\a.exe", "Eicar-Test-Signature")]));
+        Assert.Contains("ClamAV: Eicar-Test-Signature", html);
+        Assert.Contains("Zararlı", html);
+    }
+
+    [Fact]
+    public void Diff_NewPersistence_Detected()
+    {
+        var a = Report(DateTimeOffset.Now.AddDays(-1), pers: [Run("OneDrive")]);
+        var b = Report(DateTimeOffset.Now, pers: [Run("OneDrive"), Run("Updater")]);
+        var d = ReportDiff.Compare(a, b);
+        Assert.Equal("Updater", Assert.Single(d.NewPersistence).Name);
+        Assert.Empty(d.RemovedPersistence);
+    }
+
+    [Fact]
+    public void Diff_ResolvedThreat_Detected()
+    {
+        var a = Report(DateTimeOffset.Now.AddDays(-1), [Threat(@"C:\A.exe", "X"), Threat(@"C:\b.exe", "Y")]);
+        var b = Report(DateTimeOffset.Now, [Threat(@"c:\a.EXE", "X")]);
+        var d = ReportDiff.Compare(a, b);
+        Assert.Equal(@"C:\b.exe", Assert.Single(d.ResolvedThreats).Path);
+        Assert.Empty(d.NewThreats);
+    }
+}
