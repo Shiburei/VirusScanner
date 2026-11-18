@@ -23,8 +23,16 @@ public static class EngineLocator
         PathDirs().Select(d => { try { return Path.Combine(d, exe); } catch (ArgumentException) { return null; } })
                   .FirstOrDefault(p => p != null && File.Exists(p));
 
-    public static string? ClamAvDir()
+    // A portable release carries ClamAV and YARA in engines\clamav and engines\yara; installed copies are the fallback.
+    static string? Bundled(AppPaths? p, string sub, string exe)
     {
+        var f = Path.Combine((p ?? AppPaths.Default).Engines, sub, exe);
+        return File.Exists(f) ? f : null;
+    }
+
+    public static string? ClamAvDir(AppPaths? p = null)
+    {
+        if (Bundled(p, "clamav", "clamd.exe") is { } b) return Path.GetDirectoryName(b);
         var onPath = OnPath("clamd.exe");
         if (onPath != null) return Path.GetDirectoryName(onPath);
         var programs = Path.Combine(Local, "Programs");
@@ -34,8 +42,8 @@ public static class EngineLocator
             .OrderByDescending(d => d, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
-    public static string? YaraExe() => OnPath("yara64.exe") ?? FromWinGet("yara64.exe");
-    public static string? YaracExe() => OnPath("yarac64.exe") ?? FromWinGet("yarac64.exe");
+    public static string? YaraExe(AppPaths? p = null) => Bundled(p, "yara", "yara64.exe") ?? OnPath("yara64.exe") ?? FromWinGet("yara64.exe");
+    public static string? YaracExe(AppPaths? p = null) => Bundled(p, "yara", "yarac64.exe") ?? OnPath("yarac64.exe") ?? FromWinGet("yarac64.exe");
 
     static string? FromWinGet(string exe)
     {

@@ -8,6 +8,10 @@ public partial class NetworkPage : UserControl
     public NetworkPage()
     {
         InitializeComponent();
-        DataContext = new NetworkViewModel();
+        var vm = new NetworkViewModel();
+        DataContext = vm;
+        Loaded += (_, _) => vm.CheckNmap();
     }
+
+    void OpenLink(object sender, System.Windows.Navigation.RequestNavigateEventArgs e) => Services.OpenUnelevated(e.Uri.AbsoluteUri);
 }

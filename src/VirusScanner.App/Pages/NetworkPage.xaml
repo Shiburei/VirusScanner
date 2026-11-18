@@ -4,11 +4,24 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="Ağ" Style="{StaticResource PageTitle}" />
+            <Border Visibility="{Binding NmapMissing, Converter={StaticResource BoolToVis}}" Margin="0,0,0,10" Padding="12,8" CornerRadius="6"
+                    BorderThickness="1" Background="#26FFC83D" BorderBrush="#80FFC83D">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                               ToolTip="nmap indirme sayfasını aç">
+                        <Hyperlink NavigateUri="https://nmap.org/download" RequestNavigate="OpenLink" TextDecorations="{x:Null}">&#xE896;</Hyperlink>
+                    </TextBlock>
+                    <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="#FFC83D" FontSize="16" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                               Text="nmap yüklü değil — yerel ağdaki cihazlar taranamaz. Ağın geri kalanı taranır." />
+                </DockPanel>
+            </Border>
             <TextBlock Style="{StaticResource Muted}"
                        Text="Bu bilgisayarın dış bağlantıları kötü amaçlı IP listeleriyle karşılaştırılır; DNS, hosts, proxy ve kök sertifikalar kontrol edilir; Wi-Fi şifrelemesine ve yerel ağdaki cihazların riskli portlarına bakılır. Exploit veya şifre denemesi yapılmaz." />
             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                 <Button Content="Ağı tara" Command="{Binding RunCommand}" Padding="16,6" FontWeight="SemiBold" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}" />
-                <CheckBox Content="Yerel ağdaki cihazları da tara (nmap)" IsChecked="{Binding IncludeLan}" Margin="16,0,0,0" VerticalAlignment="Center" />
+                <CheckBox Content="Yerel ağdaki cihazları da tara (nmap)" IsChecked="{Binding IncludeLan}" Margin="16,0,0,0" VerticalAlignment="Center"
+                          IsEnabled="{Binding NmapMissing, Converter={StaticResource InverseBool}}" />
                 <Button Content="HTML raporu aç" Command="{Binding OpenReportCommand}" Padding="12,4" Margin="16,0,0,0" />
             </StackPanel>
             <DockPanel Margin="0,10,0,0">

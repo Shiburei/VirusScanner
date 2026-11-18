@@ -62,10 +62,22 @@ Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: C
 - Uygulama yönetici olarak çalışır. Bağlantılar ise yönetici olmayan Explorer üzerinden açılır.
 - VirusTotal API anahtarı DPAPI ile şifrelenip saklanır.
 
+## Başka bir bilgisayarda kullanım
+1. Repodaki **Releases** bölümünden `VirusScanner-v<sürüm>-win-x64.zip` dosyasını indir. Repo private olduğu için GitHub hesabınla giriş yapmış olman gerekir.
+2. Zip'i istediğin bir klasöre aç ve `VirusScanner.exe`'yi çalıştır. .NET kurmak gerekmez.
+3. Zip'te ClamAV ve YARA hazır gelir (`engines\clamav`, `engines\yara`). İlk açılışta uygulama kendini günceller: ClamAV imzaları (yaklaşık 110 MB), YARA kuralları, IP listeleri, MSRT ve KVRT iner.
+4. nmap ve diğer dış tarayıcılar zip'te yoktur; aşağıdaki gereksinimlere bak.
+
+Yeni bir release oluşturmak için sürümü `src\VirusScanner.App\VirusScanner.App.csproj` içindeki `<Version>` alanında yükselt, `docs\release-notes\v<sürüm>.md` dosyasını yaz ve şunu çalıştır:
+
+```bash
+powershell -ExecutionPolicy Bypass -File build-release.ps1 -Publish
+```
+
 ## Gereksinimler
 - Windows 10/11 x64
-- [ClamAV](https://www.clamav.net/downloads) (taşınabilir zip) ve [YARA](https://github.com/VirusTotal/yara/releases). Bunlar `PATH` içinde veya `%LOCALAPPDATA%\Programs\clamav-*` altında aranır.
-- [nmap](https://nmap.org/download) + Npcap (sadece yerel ağ taraması için)
+- [ClamAV](https://www.clamav.net/downloads) ve [YARA](https://github.com/VirusTotal/yara/releases): Release zip'inde hazır gelir. Kaynak koddan derlediğinde ise önce exe'nin yanındaki `engines\clamav` ve `engines\yara`, sonra `PATH` ve `%LOCALAPPDATA%\Programs\clamav-*` aranır.
+- [nmap](https://nmap.org/download) + Npcap (sadece yerel ağ taraması için). Kurulu değilse Ağ sayfasında uyarı çıkar.
 - İsteğe bağlı: bir [VirusTotal](https://www.virustotal.com) API anahtarı. İlk açılışta sorulur; anahtar yoksa VirusTotal özellikleri kapalı kalır, gerisi çalışır.
 - Dış tarayıcılar (MSRT, AdwCleaner, HitmanPro, ESET Online Scanner, Housecall) exe'nin içine gömülmez. Pano'daki **Tarayıcıları içe aktar…** düğmesiyle `engines\` klasörüne kopyalanırlar; orijinallerine dokunulmaz. KVRT ve MSRT'yi uygulama kendisi indirebilir.
 

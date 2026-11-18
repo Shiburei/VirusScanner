@@ -15,6 +15,7 @@ public sealed record FindingRow(string Severity, string Category, string Title, 
 public sealed partial class NetworkViewModel : ObservableObject
 {
     [ObservableProperty] bool _includeLan = true;
+    [ObservableProperty] bool _nmapMissing;
     [ObservableProperty] bool _isRunning;
     [ObservableProperty] string _phase = "Hazır";
     [ObservableProperty] string _status = "";
@@ -22,6 +23,14 @@ public sealed partial class NetworkViewModel : ObservableObject
 
     public ObservableCollection<FindingRow> Findings { get; } = [];
     public ObservableCollection<Selectable<ConnectionRow>> Connections { get; } = [];
+
+    /// <summary>Called on every visit, so installing nmap takes effect without restarting the app.</summary>
+    public void CheckNmap()
+    {
+        var missing = VirusScanner.Core.Engines.EngineLocator.Nmap() is null;
+        if (missing != NmapMissing) IncludeLan = !missing;
+        NmapMissing = missing;
+    }
 
     [RelayCommand]
     async Task RunAsync()

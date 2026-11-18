@@ -68,6 +68,7 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
     public async Task<string> UpdateClamAvAsync(CancellationToken ct)
     {
         var dir = EngineLocator.ClamAvDir() ?? throw new InvalidOperationException("ClamAV bulunamadı");
+        Directory.CreateDirectory(Path.Combine(dir, "database")); // a fresh portable copy ships without its database
         var r = await ProcessRunner.RunAsync(Path.Combine(dir, "freshclam.exe"), [$"--config-file={Path.Combine(dir, "freshclam.conf")}"], TimeSpan.FromMinutes(20), ct, workDir: dir);
         if (r.ExitCode is not (0 or 1)) return $"ClamAV: güncellenemedi (freshclam çıkış kodu {r.ExitCode})";
         SaveState(s => s with { ClamAv = _time.GetUtcNow() });
@@ -97,7 +98,12 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
             return $"YARA: yeni kurallar derlenemedi, eski kurallar korunuyor ({Short(e.Message)})";
         }
         if (Directory.Exists(forge)) Directory.Delete(forge, true);
-        Directory.Move(staging, forge);
+        // Right after extraction and compiling, another process (indexer, filter driver) can briefly hold a rule file open.
+        for (int attempt = 1; ; attempt++)
+        {
+            try { Directory.Move(staging, forge); break; }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 10) { await Task.Delay(300, ct); }
+        }
         SaveState(s => s with { Yara = _time.GetUtcNow() });
         return "YARA-Forge kuralları güncellendi";
     }
