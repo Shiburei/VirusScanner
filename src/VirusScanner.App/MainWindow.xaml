@@ -14,10 +14,8 @@
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <DockPanel Margin="8">
-                <!-- The logo's lettering is dark, so it sits on a light card to stay readable in the dark theme -->
-                <Border DockPanel.Dock="Top" Margin="2,4,2,14" Padding="10,8" CornerRadius="8" Background="White">
-                    <Image Source="pack://application:,,,/logo-yatay.png" RenderOptions.BitmapScalingMode="HighQuality" />
-                </Border>
+                <!-- Transparent logo; MainWindow.xaml.cs picks the light- or dark-lettered PNG to match the Windows theme -->
+                <Image x:Name="Logo" DockPanel.Dock="Top" Margin="6,6,6,16" RenderOptions.BitmapScalingMode="HighQuality" />
 
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" FontSize="11" Opacity="0.55" Margin="10,8,6,4" />
 

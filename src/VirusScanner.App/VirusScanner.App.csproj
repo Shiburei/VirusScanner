@@ -19,7 +19,8 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <Resource Include="logo-yatay.png" />
+    <Resource Include="logo-light.png" />
+    <Resource Include="logo-dark.png" />
   </ItemGroup>
 
   <ItemGroup>

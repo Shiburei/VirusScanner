@@ -17,6 +17,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         Instance = this;
         VersionText.Text = $"Sürüm {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        UpdateLogo();
+        // ThemeMode="System" restyles controls live; the logo bitmap follows the same switch here
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.Invoke(UpdateLogo);
         SourceInitialized += (_, _) => EnableElevatedFileDrop();
         Loaded += (_, _) =>
         {
@@ -24,6 +27,13 @@ public partial class MainWindow : Window
             FirstRun.MaybeAskVtKey(this);
             _ = Services.RunUpdatesAsync(force: false);
         };
+    }
+
+    void UpdateLogo()
+    {
+        // AppsUseLightTheme = 0 means dark mode; missing value means light (Windows default)
+        var light = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is not 0;
+        Logo.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri($"pack://application:,,,/logo-{(light ? "light" : "dark")}.png"));
     }
 
     public T Page<T>(string tag) where T : FrameworkElement, new()
