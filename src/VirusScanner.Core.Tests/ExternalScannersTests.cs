@@ -116,6 +116,13 @@ public class ExternalScannersTests
         Assert.Contains("MSRT değil", r.Error);
     }
 
+    [Theory]
+    [InlineData(ScanKind.Quick, "/Q /N")]
+    [InlineData(ScanKind.Custom, "/Q /N")]   // MSRT cannot target a folder; a custom scan must not trigger a multi-hour full scan
+    [InlineData(ScanKind.Full, "/Q /F /N")]
+    public void Msrt_Arguments_PerProfile(ScanKind kind, string expected) =>
+        Assert.Equal(expected, string.Join(' ', ExternalScanners.MsrtArgs(kind)));
+
     [Fact]
     public void ChildProcessJob_ContainsAddedProcess()
     {

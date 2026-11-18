@@ -5,6 +5,9 @@ namespace VirusScanner.Core.Engines;
 public static class ExternalScanners
 {
     public static IReadOnlyList<ISystemScanner> All { get; } = [new MsrtScanner(), new AdwCleanerScanner(), new HitmanProScanner(), new KvrtScanner()];
+
+    /// <summary>/N = detect only. Only a Full profile gets /F: MSRT cannot target a folder, and its full scan takes hours.</summary>
+    public static string[] MsrtArgs(ScanKind kind) => kind == ScanKind.Full ? ["/Q", "/F", "/N"] : ["/Q", "/N"];
 }
 
 public static class EngineSetup
@@ -99,7 +102,7 @@ sealed class MsrtScanner : ExternalScannerBase
     {
         var log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "debug", "mrt.log");
         long start = File.Exists(log) ? new FileInfo(log).Length : 0;
-        string[] args = kind == ScanKind.Quick ? ["/Q", "/N"] : ["/Q", "/F", "/N"];
+        string[] args = ExternalScanners.MsrtArgs(kind);
         var r = await ProcessRunner.RunAsync(exe, args, TimeSpan.FromHours(3), ct);
         if (!File.Exists(log)) return new(Name, EngineStatus.Failed, [], null, "MSRT logu oluşmadı");
         byte[] tail;
@@ -169,7 +172,7 @@ sealed class KvrtScanner : ExternalScannerBase
     {
         var dir = Path.Combine(p.Data, "kvrt");
         Directory.CreateDirectory(dir);
-        string[] args = kind == ScanKind.Quick ? ["-accepteula", "-d", dir] : ["-accepteula", "-allvolumes", "-d", dir];
+        string[] args = kind == ScanKind.Full ? ["-accepteula", "-allvolumes", "-d", dir] : ["-accepteula", "-d", dir];
         var r = await ProcessRunner.RunAsync(exe, args, TimeSpan.FromHours(4), ct, workDir: p.Engines);
         return new(Name, r.TimedOut ? EngineStatus.TimedOut : EngineStatus.Ok, [], Path.Combine(dir, "Reports"),
             "KVRT kendi penceresinde çalıştı; bulguları ve yapılan işlemler KVRT raporundadır");
