@@ -1,0 +1,138 @@
+<UserControl x:Class="VirusScanner.App.Pages.FileAnalysisPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Dosya Analizi" Style="{StaticResource PageTitle}" />
+            <Border BorderThickness="2" BorderBrush="Gray" CornerRadius="8" Padding="20" Opacity="0.9">
+                <Border.Style>
+                    <Style TargetType="Border"><Setter Property="Background" Value="Transparent" /></Style>
+                </Border.Style>
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="Dosyayı bu pencereye sürükleyip bırak" FontSize="16" HorizontalAlignment="Center" />
+                    <Button Content="Dosya seç…" Command="{Binding BrowseCommand}" Margin="0,10,0,0" Padding="16,6" HorizontalAlignment="Center"
+                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
+                </StackPanel>
+            </Border>
+            <DockPanel Margin="0,10,0,0">
+                <ProgressBar DockPanel.Dock="Right" Width="160" Height="6" IsIndeterminate="True" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                <TextBlock Text="{Binding Status}" Style="{StaticResource Muted}" />
+            </DockPanel>
+        </StackPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" Visibility="{Binding Report, Converter={StaticResource NullToCollapsed}}">
+            <StackPanel Margin="0,0,12,0">
+                <Border CornerRadius="8" Padding="16,12" Background="{Binding Report.Verdict, Converter={StaticResource VerdictBrush}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Report.Verdict, Converter={StaticResource VerdictText}}" FontSize="22" FontWeight="Bold" Foreground="White" />
+                        <ItemsControl ItemsSource="{Binding Report.Reasons}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate><TextBlock Text="{Binding StringFormat=• {0}}" Foreground="White" TextWrapping="Wrap" /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Content="HTML raporu aç" Command="{Binding OpenReportCommand}" Padding="12,4" Margin="0,0,8,0" />
+                    <Button Content="VirusTotal'a yükle…" Command="{Binding UploadVtCommand}" Padding="12,4" Margin="0,0,8,0"
+                            Visibility="{Binding CanUploadVt, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="VirusTotal'da aç" Command="{Binding OpenVtCommand}" Padding="12,4"
+                            Visibility="{Binding Report.Vt.Permalink, Converter={StaticResource NullToCollapsed}}" />
+                </StackPanel>
+
+                <Expander Header="Genel" IsExpanded="True" Margin="0,12,0,0">
+                    <ItemsControl ItemsSource="{Binding General}" Margin="8">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,2">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Key}" Style="{StaticResource Muted}" />
+                                    <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" Style="{StaticResource Mono}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+
+                <Expander Header="İmza" IsExpanded="True" Visibility="{Binding SignatureText, Converter={StaticResource NullToCollapsed}}">
+                    <TextBlock Text="{Binding SignatureText}" Margin="8" TextWrapping="Wrap" />
+                </Expander>
+
+                <Expander Header="Çalıştırılabilir dosya (PE)" Visibility="{Binding PeSummary, Converter={StaticResource NullToCollapsed}}">
+                    <StackPanel Margin="8">
+                        <TextBlock Text="{Binding PeSummary}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SuspiciousApis}" Foreground="{StaticResource SuspiciousBrush}" FontWeight="SemiBold" Margin="0,6,0,0"
+                                   Visibility="{Binding SuspiciousApis, Converter={StaticResource NullToCollapsed}}" TextWrapping="Wrap" />
+                        <DataGrid ItemsSource="{Binding Sections}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,8,0,0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Bölüm" Binding="{Binding Name}" />
+                                <DataGridTextColumn Header="Boyut" Binding="{Binding RawSize, StringFormat=N0}" />
+                                <DataGridTextColumn Header="Entropi" Binding="{Binding Entropy, StringFormat=0.00}" />
+                                <DataGridCheckBoxColumn Header="Çalıştırılabilir" Binding="{Binding Executable}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <ItemsControl ItemsSource="{Binding VersionInfo}" Margin="0,8,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate><TextBlock Style="{StaticResource Muted}"><Run Text="{Binding Key, Mode=OneWay}" />: <Run Text="{Binding Value, Mode=OneWay}" /></TextBlock></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Expander>
+
+                <Expander Header="Dosya içindeki metinler (URL, IP, kayıt defteri)" Visibility="{Binding Strings, Converter={StaticResource NullToCollapsed}}">
+                    <DataGrid ItemsSource="{Binding Strings}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="8" MaxHeight="300">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Tür" Binding="{Binding Key}" />
+                            <DataGridTextColumn Header="Değer" Binding="{Binding Value}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Expander>
+
+                <Expander Header="Arşiv / Office / PDF" IsExpanded="True" Visibility="{Binding ContainerSummary, Converter={StaticResource NullToCollapsed}}">
+                    <StackPanel Margin="8">
+                        <TextBlock Text="{Binding ContainerSummary}" TextWrapping="Wrap" />
+                        <DataGrid ItemsSource="{Binding InnerFiles}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,8,0,0"
+                                  Visibility="{Binding InnerFiles, Converter={StaticResource NullToCollapsed}}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="İçerik" Binding="{Binding Path}" Width="*" />
+                                <DataGridTextColumn Header="Karar" Binding="{Binding Verdict, Converter={StaticResource VerdictText}}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <DataGrid ItemsSource="{Binding Entries}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,8,0,0" MaxHeight="300"
+                                  Visibility="{Binding Entries, Converter={StaticResource NullToCollapsed}}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Giriş" Binding="{Binding Name}" Width="*" />
+                                <DataGridTextColumn Header="Boyut" Binding="{Binding Size, StringFormat=N0}" />
+                                <DataGridCheckBoxColumn Header="Şifreli" Binding="{Binding Encrypted}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Expander>
+
+                <Expander Header="Motorlar" IsExpanded="True">
+                    <DataGrid ItemsSource="{Binding Engines}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="8">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Motor" Binding="{Binding Engine}" />
+                            <DataGridTextColumn Header="Sonuç" Binding="{Binding Result}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Expander>
+
+                <Expander Header="VirusTotal" IsExpanded="True">
+                    <StackPanel Margin="8">
+                        <TextBlock Text="{Binding VtSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <DataGrid ItemsSource="{Binding VtEngines}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="0,8,0,0" MaxHeight="420"
+                                  Visibility="{Binding VtEngines, Converter={StaticResource NullToCollapsed}}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Motor" Binding="{Binding Engine}" />
+                                <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" />
+                                <DataGridTextColumn Header="Sonuç" Binding="{Binding Result}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

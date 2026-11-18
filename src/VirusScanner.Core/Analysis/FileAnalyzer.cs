@@ -42,21 +42,28 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
 
             var vtResult = vt is null ? VtDisabled : await vt.LookupAsync(facts.Sha256, ct);
             var hits = Heuristics.ForFile(facts, pe, sig, container);
-            var own = allDetections.Where(d => Same(d.Target, path)).ToList();
-            var (verdict, reasonsRo) = VerdictEngine.Evaluate(own, vtResult, hits, sig);
-            var reasons = reasonsRo.ToList();
-            foreach (var r in innerResults.Where(r => r.Verdict != Verdict.Clean))
-            {
-                if (verdict == Verdict.Clean) reasons.Clear();
-                if (r.Verdict > verdict) verdict = r.Verdict;
-                reasons.Add($"Arşiv içinde: {r.Path.Split(" > ").Last()} ({VerdictText(r.Verdict)})");
-            }
-            return new FileReport(facts, sig, pe, container, innerResults, runs, hits, vtResult, verdict, reasons);
+            var draft = new FileReport(facts, sig, pe, container, innerResults, runs, hits, vtResult, Verdict.Clean, []);
+            return WithVt(draft, vtResult);
         }
         finally
         {
             try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>Recomputes verdict and reasons with a (new) VirusTotal result, e.g. after an upload.</summary>
+    public static FileReport WithVt(FileReport r, VtResult vt)
+    {
+        var own = r.Engines.SelectMany(e => e.Detections).ToList();
+        var (verdict, reasonsRo) = VerdictEngine.Evaluate(own, vt, r.Heuristics, r.Signature);
+        var reasons = reasonsRo.ToList();
+        foreach (var inner in r.InnerFiles.Where(x => x.Verdict != Verdict.Clean))
+        {
+            if (verdict == Verdict.Clean) reasons.Clear();
+            if (inner.Verdict > verdict) verdict = inner.Verdict;
+            reasons.Add($"Arşiv içinde: {inner.Path.Split(" > ").Last()} ({VerdictText(inner.Verdict)})");
+        }
+        return r with { Vt = vt, Verdict = verdict, Reasons = reasons };
     }
 
     public static string VerdictText(Verdict v) => v switch

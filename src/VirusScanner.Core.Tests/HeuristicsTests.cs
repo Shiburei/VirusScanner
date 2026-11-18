@@ -55,6 +55,17 @@ public class HeuristicsTests
     }
 
     [Fact]
+    public void FileReport_WithVt_RecomputesVerdict()
+    {
+        var clean = new FileReport(Facts(), Valid, null, null, [], [new EngineRun("ClamAV", EngineStatus.Ok, [], null, null)], [],
+            VtResult.NotFoundFor("s256"), Verdict.Clean, ["Hiçbir motor veya sezgisel kontrol tehdit bulmadı"]);
+        var r = FileAnalyzer.WithVt(clean, new VtResult(VtStatus.Found, 9, 0, 70, [], null, null));
+        Assert.Equal(Verdict.Malicious, r.Verdict);
+        Assert.Equal(["VirusTotal: 9/70 motor zararlı dedi"], r.Reasons);
+        Assert.Equal(9, r.Vt!.Malicious);
+    }
+
+    [Fact]
     public void Autostart_ProgramFilesSigned_Null()
     {
         var e = new PersistenceEntry(PersistenceKind.RunKey, "r", "x", "", @"C:\Program Files\A\a.exe", Valid);

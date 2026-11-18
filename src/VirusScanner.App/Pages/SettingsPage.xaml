@@ -1,0 +1,22 @@
+<UserControl x:Class="VirusScanner.App.Pages.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="Root" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="Ayarlar" Style="{StaticResource PageTitle}" />
+
+            <TextBlock Text="VirusTotal API anahtarı" Style="{StaticResource SectionTitle}" />
+            <TextBlock x:Name="VtState" Style="{StaticResource Muted}" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <PasswordBox x:Name="VtKey" Width="420" />
+                <Button Content="Kaydet" Click="SaveKey" Margin="8,0,0,0" Padding="12,4" />
+                <Button Content="Sil" Click="DeleteKey" Margin="8,0,0,0" Padding="12,4" />
+            </StackPanel>
+            <TextBlock Margin="0,6,0,0">
+                <Hyperlink NavigateUri="https://www.virustotal.com/gui/my-apikey" RequestNavigate="OpenLink">API anahtarımı nereden alırım?</Hyperlink>
+            </TextBlock>
+
+            <StackPanel x:Name="MorePanels" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

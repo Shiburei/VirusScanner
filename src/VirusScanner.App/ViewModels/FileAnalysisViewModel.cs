@@ -1,0 +1,172 @@
+using System.IO;
+using System.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using VirusScanner.Core;
+using VirusScanner.Core.Analysis;
+using VirusScanner.Core.Engines;
+
+namespace VirusScanner.App.ViewModels;
+
+public sealed record InfoRow(string Key, string Value);
+public sealed record EngineRow(string Engine, string Result);
+
+public sealed partial class FileAnalysisViewModel : ObservableObject
+{
+#pragma warning disable MVVMTK0045 // field-based [ObservableProperty]; not AOT-compiled
+    [ObservableProperty] bool _isBusy;
+    [ObservableProperty] string _status = "Bir dosyayı pencereye sürükle ya da seç.";
+    [ObservableProperty] FileReport? _report;
+    [ObservableProperty] string? _reportJsonPath;
+#pragma warning restore MVVMTK0045
+
+    public IReadOnlyList<InfoRow> General => Report is null ? [] :
+    [
+        new("Dosya", Report.Facts.Path),
+        new("Boyut", $"{Report.Facts.Size:N0} bayt"),
+        new("Gerçek tür", Report.Facts.DetectedType + (Report.Facts.ExtensionMismatch ? $"  ⚠ {Report.Facts.MismatchReason}" : "")),
+        new("MD5", Report.Facts.Md5),
+        new("SHA1", Report.Facts.Sha1),
+        new("SHA256", Report.Facts.Sha256),
+    ];
+
+    public string? SignatureText => Report?.Signature is { } s
+        ? s.Status switch
+        {
+            SignatureStatus.Valid => $"Geçerli imza{(s.CatalogSigned ? " (Windows kataloğu)" : "")}: {s.Signer}",
+            SignatureStatus.Unsigned => "İmzasız",
+            SignatureStatus.Revoked => $"İmza sertifikası İPTAL EDİLMİŞ: {s.Signer}",
+            _ => $"Geçersiz imza (dosya imzalandıktan sonra değiştirilmiş olabilir): {s.Signer}",
+        }
+        : null;
+
+    public string? PeSummary => Report?.Pe is { } pe
+        ? $"{(pe.Is64 ? "64-bit" : "32-bit")} {(pe.IsDll ? "DLL" : "EXE")}{(pe.IsDotNet ? " · .NET" : "")} · derlenme: {pe.CompiledAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "?"} · imphash: {pe.ImpHash}"
+        : null;
+
+    public IReadOnlyList<PeSection> Sections => Report?.Pe?.Sections ?? [];
+    public string? SuspiciousApis => Report?.Pe is { SuspiciousImports.Count: > 0 } pe ? "Şüpheli API'ler: " + string.Join(", ", pe.SuspiciousImports) : null;
+    public IReadOnlyList<InfoRow> VersionInfo => Report?.Pe?.VersionInfo.Select(kv => new InfoRow(kv.Key, kv.Value)).ToList() ?? [];
+
+    public IReadOnlyList<InfoRow> Strings => Report is null ? [] :
+        Report.Facts.Urls.Select(u => new InfoRow("URL", u))
+            .Concat(Report.Facts.Ips.Select(i => new InfoRow("IP", i)))
+            .Concat(Report.Facts.RegistryPaths.Select(r => new InfoRow("Kayıt defteri", r))).ToList();
+
+    public string? ContainerSummary => Report?.Container is { } c
+        ? string.Join(" · ", new[]
+        {
+            c.Entries.Count > 0 ? $"{c.Entries.Count} giriş" : null,
+            c.HasEncryptedEntries ? "şifreli girişler var" : null,
+            c.HasMacros ? "MAKRO İÇERİYOR" : null,
+            c.PdfJavaScript + c.PdfAutoAction + c.PdfLaunch + c.PdfEmbeddedFiles > 0
+                ? $"PDF: JavaScript {c.PdfJavaScript}, otomatik eylem {c.PdfAutoAction}, Launch {c.PdfLaunch}, gömülü dosya {c.PdfEmbeddedFiles}" : null,
+        }.Where(x => x != null)) is { Length: > 0 } s ? s : "Etkin içerik yok"
+        : null;
+
+    public IReadOnlyList<ArchiveEntry> Entries => Report?.Container?.Entries ?? [];
+    public IReadOnlyList<TargetResult> InnerFiles => Report?.InnerFiles ?? [];
+
+    public IReadOnlyList<EngineRow> Engines => Report?.Engines.Select(e => new EngineRow(e.Engine,
+        e.Status switch
+        {
+            EngineStatus.Ok => e.Detections.Count == 0 ? "temiz" : string.Join(", ", e.Detections.Select(d => d.ThreatName)),
+            _ => e.Error ?? e.Status.ToString(),
+        })).ToList() ?? [];
+
+    public string? VtSummary => Report?.Vt is { } vt
+        ? vt.Status switch
+        {
+            VtStatus.Found => $"{vt.Malicious}/{vt.Total} motor zararlı dedi" + (vt.Suspicious > 0 ? $", {vt.Suspicious} şüpheli" : ""),
+            VtStatus.NotFound => "VirusTotal bu dosyayı tanımıyor. İstersen yükleyebilirsin.",
+            VtStatus.Disabled => "VirusTotal kapalı (Ayarlar'dan API anahtarı gir).",
+            _ => vt.Error ?? "VirusTotal kullanılamadı",
+        }
+        : null;
+
+    public IReadOnlyList<VtEngineResult> VtEngines => Report?.Vt?.Engines
+        .OrderBy(e => e.Category is "malicious" or "suspicious" ? 0 : 1).ThenBy(e => e.Engine).ToList() ?? [];
+
+    public bool CanUploadVt => Report?.Vt?.Status == VtStatus.NotFound && !IsBusy;
+
+    partial void OnReportChanged(FileReport? value) => OnPropertyChanged(string.Empty);
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanUploadVt));
+
+    public async Task AnalyzeAsync(string path)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        Report = null;
+        try
+        {
+            Status = "ClamAV imzaları yükleniyor… (10–30 sn)";
+            var started = DateTimeOffset.Now;
+            FileReport report;
+            await using (var set = await EngineFactory.StartFileEnginesAsync(Services.Paths, CancellationToken.None))
+            {
+                Status = $"Analiz ediliyor: {Path.GetFileName(path)}";
+                report = await Task.Run(() => new FileAnalyzer(set.Engines, Services.Vt()).AnalyzeAsync(path, CancellationToken.None));
+                report = report with { Engines = [.. report.Engines, .. set.Missing.Select(m => new EngineRun(m.Split(' ')[0], EngineStatus.Skipped, [], null, m))] };
+            }
+            Report = report;
+            Save(report, started);
+            Status = $"Bitti: {FileAnalyzer.VerdictText(report.Verdict)}";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = "Dosya okunamadı: " + e.Message;
+        }
+        finally { IsBusy = false; }
+    }
+
+    void Save(FileReport r, DateTimeOffset started)
+    {
+        var target = new TargetResult(r.Facts.Path, r.Facts.Sha256, r.Verdict, r.Reasons,
+            r.Engines.SelectMany(e => e.Detections).ToList(), r.Heuristics, r.Vt);
+        var scan = new ScanReport(Guid.NewGuid(), ScanKind.File, started, DateTimeOffset.Now, [target], r.Engines, [], [], [],
+            new ScanStats(1, 0, r.Verdict == Verdict.Clean ? 1 : 0), r);
+        ReportJsonPath = Services.Reports.Save(scan);
+    }
+
+    [RelayCommand]
+    async Task BrowseAsync()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Analiz edilecek dosyayı seç" };
+        if (dlg.ShowDialog() == true) await AnalyzeAsync(dlg.FileName);
+    }
+
+    [RelayCommand]
+    void OpenReport()
+    {
+        if (ReportJsonPath != null) Services.OpenUnelevated(Path.ChangeExtension(ReportJsonPath, ".html"));
+    }
+
+    [RelayCommand]
+    void OpenVt()
+    {
+        if (Report?.Vt?.Permalink is { } u) Services.OpenUnelevated(u);
+    }
+
+    [RelayCommand]
+    async Task UploadVtAsync()
+    {
+        if (Report is null) return;
+        var ok = MessageBox.Show(
+            "Dosya VirusTotal'a yüklenecek. Yüklenen dosyalar ücretli VirusTotal kullanıcıları tarafından indirilebilir. Kişisel belge yükleme. Devam edilsin mi?",
+            "VirusTotal'a yükle", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        if (!ok) return;
+        var vt = Services.Vt();
+        if (vt is null) { Status = "VirusTotal API anahtarı yok."; return; }
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<string>(s => Status = s);
+            var started = DateTimeOffset.Now;
+            var result = await vt.UploadAndWaitAsync(Report.Facts.Path, progress, CancellationToken.None);
+            Report = FileAnalyzer.WithVt(Report, result);
+            Save(Report, started);
+            Status = result.Status == VtStatus.Found ? $"VirusTotal sonucu geldi: {FileAnalyzer.VerdictText(Report.Verdict)}" : result.Error ?? "VirusTotal kullanılamadı";
+        }
+        finally { IsBusy = false; }
+    }
+}

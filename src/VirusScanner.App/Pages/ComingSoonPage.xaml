@@ -1,0 +1,8 @@
+<UserControl x:Class="VirusScanner.App.Pages.ComingSoonPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="Yakında" Style="{StaticResource PageTitle}" />
+        <TextBlock Text="Bu bölüm bir sonraki sürümde gelecek." Style="{StaticResource Muted}" />
+    </StackPanel>
+</UserControl>
