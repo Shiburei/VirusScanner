@@ -33,6 +33,40 @@ public class UpdateServiceTests
         Assert.Contains("imza", line);
     }
 
+    const string MsrtLink = "https://download.microsoft.com/download/2/c/5/2c563b99-54d9-4d85-a82b-45d3cd2f53ce/Windows-KB890830-x64-V5.146.exe";
+
+    [Fact]
+    public void Msrt_LinkParsedFromDetailsPage()
+    {
+        var html = "<script>{\"url\":\"https://download.microsoft.com/download/2/c/5/2c563b99-54d9-4d85-a82b-45d3cd2f53ce/Windows-KB890830-x64-V5.146.exe\",\"x\":\"Windows-KB890830-x64-V\"}</script>";
+        Assert.Equal(MsrtLink, UpdateService.FindMsrtLink(html));
+        Assert.Null(UpdateService.FindMsrtLink("<html>yok</html>"));
+    }
+
+    [Fact]
+    public async Task Msrt_SignedButNotMsrt_Rejected()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        File.WriteAllText(Path.Combine(p.Engines, "Windows-KB890830-x64-V5.128.exe"), "old");
+        var otherMsTool = TestUtil.FindEmbeddedMicrosoftSignedExe();
+        if (otherMsTool is null) Assert.Skip("Gömülü Microsoft imzalı exe bulunamadı");
+        var urls = new List<string>();
+        var s = Service(p, (req, _) =>
+        {
+            urls.Add(req.RequestUri!.ToString());
+            return req.RequestUri!.Host == "www.microsoft.com"
+                ? FakeHandler.Json($"<a href=\"{MsrtLink}\">indir</a>")
+                // Microsoft-signed but a different product (like MSERT behind the old fwlink)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(File.ReadAllBytes(otherMsTool)) };
+        });
+        var line = await s.UpdateMsrtAsync(CancellationToken.None);
+        Assert.Contains("MSRT değil", line);
+        Assert.Equal([UpdateService.MsrtPageUrl, MsrtLink], urls);
+        Assert.Equal(["Windows-KB890830-x64-V5.128.exe"], Directory.GetFiles(p.Engines).Select(Path.GetFileName));
+    }
+
     [Fact]
     public async Task Intel_DownloadsAllLists()
     {

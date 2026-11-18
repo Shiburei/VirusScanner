@@ -64,6 +64,8 @@ abstract class ExternalScannerBase : ISystemScanner
     public abstract string Name { get; }
     protected abstract string Pattern { get; }
     protected abstract string Vendor { get; }
+    /// <returns>null when the exe is the expected product.</returns>
+    protected virtual string? ProductCheck(string exe) => null;
     public bool IsAvailable(AppPaths p) => EngineLocator.InEngines(p, Pattern) != null;
 
     public async Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct)
@@ -71,6 +73,7 @@ abstract class ExternalScannerBase : ISystemScanner
         var exe = EngineLocator.InEngines(p, Pattern);
         if (exe is null) return new(Name, EngineStatus.Skipped, [], null, $"{Name} bulunamadı ({Pattern} engines klasöründe yok)");
         if (SignatureGate.Check(exe, Vendor) is { } why) return new(Name, EngineStatus.Failed, [], null, why);
+        if (ProductCheck(exe) is { } wrong) return new(Name, EngineStatus.Failed, [], null, wrong + "; çalıştırılmadı");
         Directory.CreateDirectory(p.Logs);
         try { return await RunCoreAsync(p, exe, kind, ct); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -89,6 +92,8 @@ sealed class MsrtScanner : ExternalScannerBase
     public override string Name => "MSRT";
     protected override string Pattern => "Windows-KB890830-x64*.exe";
     protected override string Vendor => "Microsoft";
+    // Microsoft signs other scanners too (MSERT); only the Malicious Software Removal Tool is MSRT.
+    protected override string? ProductCheck(string exe) => SystemInfo.UpdateService.IsMsrt(exe);
 
     protected override async Task<EngineRun> RunCoreAsync(AppPaths p, string exe, ScanKind kind, CancellationToken ct)
     {

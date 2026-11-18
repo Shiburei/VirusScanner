@@ -28,6 +28,24 @@ public static class TestUtil
         return p;
     }
 
+    /// <summary>An exe with an embedded, valid "CN=Microsoft Corporation" signature that is not MSRT.</summary>
+    public static string? FindEmbeddedMicrosoftSignedExe()
+    {
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 3 };
+        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
+            foreach (var f in Directory.EnumerateFiles(root, "*.exe", opts).Take(3000))
+            {
+                try
+                {
+                    if (new FileInfo(f).Length > 5_000_000) continue;
+                    if (!System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(f).Subject.StartsWith("CN=Microsoft Corporation")) continue;
+                    if (Analysis.SignatureChecker.Check(f, onlineRevocation: false).Status == SignatureStatus.Valid) return f;
+                }
+                catch (Exception) { /* unsigned or unreadable: keep looking */ }
+            }
+        return null;
+    }
+
     public static bool IsAdmin()
     {
         using var id = System.Security.Principal.WindowsIdentity.GetCurrent();

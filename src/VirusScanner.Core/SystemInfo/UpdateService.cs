@@ -15,7 +15,7 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
 {
     public const string YaraForgeUrl = "https://github.com/YARAHQ/yara-forge/releases/latest/download/yara-forge-rules-core.zip";
     public const string KvrtUrl = "https://devbuilds.s.kaspersky-labs.com/devbuilds/KVRT/latest/full/KVRT.exe";
-    public const string MsrtUrl = "https://go.microsoft.com/fwlink/?LinkId=212732";
+    public const string MsrtPageUrl = "https://www.microsoft.com/en-us/download/details.aspx?id=9905";
     static readonly TimeSpan Daily = TimeSpan.FromHours(24), KvrtMaxAge = TimeSpan.FromDays(7), MsrtMaxAge = TimeSpan.FromDays(35);
 
     readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -121,17 +121,36 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
     public Task<string> UpdateKvrtAsync(CancellationToken ct) =>
         DownloadSignedAsync(KvrtUrl, "Kaspersky", Path.Combine(p.Engines, "KVRT.exe"), "KVRT", ct);
 
+    static readonly System.Text.RegularExpressions.Regex MsrtLinkRx = new(
+        @"https://download\.microsoft\.com/download/[0-9a-f]/[0-9a-f]/[0-9a-f]/[0-9a-f-]{36}/Windows-KB890830-x64-V[\d.]+\.exe");
+
+    public static string? FindMsrtLink(string html) => MsrtLinkRx.Match(html) is { Success: true } m ? m.Value : null;
+
+    /// <summary>
+    /// The old fwlink now serves the Microsoft Safety Scanner (MSERT), a different tool. The current MSRT link is read
+    /// from the download page, and the file must describe itself as the Malicious Software Removal Tool.
+    /// </summary>
     public async Task<string> UpdateMsrtAsync(CancellationToken ct)
     {
-        var target = Path.Combine(p.Engines, "Windows-KB890830-x64-latest.exe");
-        var line = await DownloadSignedAsync(MsrtUrl, "Microsoft", target, "MSRT", ct);
-        if (File.Exists(target))
+        var link = FindMsrtLink(await http.GetStringAsync(MsrtPageUrl, ct));
+        if (link is null) return "MSRT: indirme sayfasında bağlantı bulunamadı; mevcut sürüm kullanılmaya devam ediyor";
+        var target = Path.Combine(p.Engines, Path.GetFileName(link));
+        var line = await DownloadSignedAsync(link, "Microsoft", target, "MSRT", ct, IsMsrt);
+        if (File.Exists(target) && IsMsrt(target) is null)
             foreach (var old in Directory.GetFiles(p.Engines, "Windows-KB890830-x64*.exe").Where(f => !f.Equals(target, StringComparison.OrdinalIgnoreCase)))
-                File.Delete(old);
+                try { File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         return line;
     }
 
-    async Task<string> DownloadSignedAsync(string url, string signerMustContain, string target, string label, CancellationToken ct)
+    /// <returns>null when the file is MSRT, otherwise the reason.</returns>
+    public static string? IsMsrt(string file)
+    {
+        var d = System.Diagnostics.FileVersionInfo.GetVersionInfo(file).FileDescription ?? "";
+        return d.Contains("Malicious Software Removal Tool", StringComparison.OrdinalIgnoreCase) ? null : $"MSRT değil ({(d.Length > 0 ? d : "açıklama yok")})";
+    }
+
+    async Task<string> DownloadSignedAsync(string url, string signerMustContain, string target, string label, CancellationToken ct,
+        Func<string, string?>? productCheck = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "vs-dl", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -144,6 +163,7 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
             var sig = SignatureChecker.Check(tmp);
             if (sig.Status != SignatureStatus.Valid || sig.Signer?.Contains(signerMustContain, StringComparison.OrdinalIgnoreCase) != true)
                 return $"{label}: indirilen dosyanın imzası doğrulanamadı ({sig.Status}, {sig.Signer ?? "imzalayan yok"}); kurulmadı";
+            if (productCheck?.Invoke(tmp) is { } wrong) return $"{label}: indirilen dosya {wrong}; kurulmadı";
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Move(tmp, target, overwrite: true);
             File.SetLastWriteTimeUtc(target, _time.GetUtcNow().UtcDateTime);

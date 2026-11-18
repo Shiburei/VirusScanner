@@ -103,6 +103,20 @@ public class ExternalScannersTests
     }
 
     [Fact]
+    public async Task Msrt_SignedOtherMicrosoftTool_RefusesToRun()
+    {
+        var other = TestUtil.FindEmbeddedMicrosoftSignedExe();
+        if (other is null) Assert.Skip("Gömülü Microsoft imzalı exe bulunamadı");
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        File.Copy(other, Path.Combine(p.Engines, "Windows-KB890830-x64-latest.exe"));
+        var r = await ExternalScanners.All.Single(x => x.Name == "MSRT").RunAsync(p, ScanKind.Quick, CancellationToken.None);
+        Assert.Equal(EngineStatus.Failed, r.Status);
+        Assert.Contains("MSRT değil", r.Error);
+    }
+
+    [Fact]
     public void ChildProcessJob_ContainsAddedProcess()
     {
         using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping.exe", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
