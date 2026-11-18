@@ -11,13 +11,23 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
                     <TextBlock Text="Profil" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
-                    <RadioButton Content="Hızlı — süreçler, başlangıç öğeleri, Temp/AppData/İndirilenler" IsChecked="{Binding Quick}" Margin="0,2" />
-                    <RadioButton Content="Tam — tüm sabit sürücüler" IsChecked="{Binding Full}" Margin="0,2" />
-                    <StackPanel Orientation="Horizontal" Margin="0,2">
-                        <RadioButton Content="Özel:" IsChecked="{Binding Custom}" VerticalAlignment="Center" />
-                        <TextBox Text="{Binding CustomPath, UpdateSourceTrigger=PropertyChanged}" Width="280" Margin="8,0" />
-                        <Button Content="Gözat…" Command="{Binding BrowseFolderCommand}" Padding="10,2" />
-                    </StackPanel>
+                    <!-- one GroupName: "Özel" sits in its own Grid, which would otherwise make it a separate radio group -->
+                    <RadioButton GroupName="Profile" IsChecked="{Binding Quick}" Margin="0,2">
+                        <TextBlock Text="Hızlı — süreçler, başlangıç öğeleri, Temp/AppData/İndirilenler" TextWrapping="Wrap" />
+                    </RadioButton>
+                    <RadioButton GroupName="Profile" IsChecked="{Binding Full}" Margin="0,2">
+                        <TextBlock Text="Tam — tüm sabit sürücüler" TextWrapping="Wrap" />
+                    </RadioButton>
+                    <Grid Margin="0,2,16,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <RadioButton GroupName="Profile" Content="Özel:" IsChecked="{Binding Custom}" VerticalAlignment="Center" MinWidth="0" />
+                        <TextBox Grid.Column="1" Text="{Binding CustomPath, UpdateSourceTrigger=PropertyChanged}" Margin="8,0" MinWidth="80" />
+                        <Button Grid.Column="2" Content="Gözat…" Command="{Binding BrowseFolderCommand}" Padding="10,2" />
+                    </Grid>
                 </StackPanel>
                 <StackPanel Grid.Column="1" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
                     <TextBlock Text="Motorlar" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />

@@ -5,23 +5,38 @@
         WindowStartupLocation="CenterScreen">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="220" />
+            <ColumnDefinition Width="230" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <DockPanel Grid.Column="0" Margin="8">
-            <TextBlock DockPanel.Dock="Top" Text="VirusScanner" FontSize="20" FontWeight="Bold" Margin="12,12,12,16" />
-            <ListBox x:Name="Nav" SelectionChanged="Nav_SelectionChanged" BorderThickness="0" Background="Transparent">
-                <ListBoxItem Tag="dashboard" Content="Pano" Padding="12,10" />
-                <ListBoxItem Tag="system" Content="Sistem Taraması" Padding="12,10" />
-                <ListBoxItem Tag="file" Content="Dosya Analizi" Padding="12,10" />
-                <ListBoxItem Tag="network" Content="Ağ" Padding="12,10" />
-                <ListBoxItem Tag="quarantine" Content="Karantina" Padding="12,10" />
-                <ListBoxItem Tag="history" Content="Geçmiş" Padding="12,10" />
-                <ListBoxItem Tag="settings" Content="Ayarlar" Padding="12,10" />
-            </ListBox>
-        </DockPanel>
+        <!-- Sidebar in its own rounded card, like Windows 11 surfaces -->
+        <Border Grid.Column="0" Margin="8" CornerRadius="8" BorderThickness="1"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <DockPanel Margin="8">
+                <DockPanel DockPanel.Dock="Top" Margin="6,10,6,18">
+                    <Image Source="pack://application:,,,/app.ico" Width="34" Height="34" Margin="0,0,10,0" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="VirusScanner" FontSize="17" FontWeight="Bold" />
+                        <TextBlock Text="Tara, analiz et, temizle." FontSize="11" Opacity="0.65" />
+                    </StackPanel>
+                </DockPanel>
 
-        <ContentControl x:Name="Host" Grid.Column="1" Margin="8,16,16,16" />
+                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" FontSize="11" Opacity="0.55" Margin="10,8,6,4" />
+
+                <ListBox x:Name="Nav" SelectionChanged="Nav_SelectionChanged" BorderThickness="0" Background="Transparent"
+                         ItemContainerStyle="{StaticResource NavItem}">
+                    <ListBoxItem Tag="dashboard"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" Style="{StaticResource NavIcon}" /><TextBlock Text="Pano" /></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="system"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA18;" Style="{StaticResource NavIcon}" /><TextBlock Text="Sistem Taraması" /></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="file"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" Style="{StaticResource NavIcon}" /><TextBlock Text="Dosya Analizi" /></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="network"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE968;" Style="{StaticResource NavIcon}" /><TextBlock Text="Ağ" /></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="quarantine"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Style="{StaticResource NavIcon}" /><TextBlock Text="Karantina" /></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="history"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" Style="{StaticResource NavIcon}" /><TextBlock Text="Geçmiş" /></StackPanel></ListBoxItem>
+                    <ListBoxItem Tag="settings"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource NavIcon}" /><TextBlock Text="Ayarlar" /></StackPanel></ListBoxItem>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <ContentControl x:Name="Host" Grid.Column="1" Margin="12,16,16,16" />
     </Grid>
 </Window>

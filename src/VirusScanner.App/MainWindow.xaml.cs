@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Instance = this;
+        VersionText.Text = $"Sürüm {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         SourceInitialized += (_, _) => EnableElevatedFileDrop();
         Loaded += (_, _) =>
         {
