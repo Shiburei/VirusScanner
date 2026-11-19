@@ -13,12 +13,16 @@ public static class ScanTargets
     };
 
     /// <summary>Lazily yields unique files for a profile. <paramref name="skipDir"/> (the quarantine) is never entered.</summary>
+    /// <param name="forCounting">Dedupe by 32-bit hash instead of full path: ~16 MB instead of hundreds of MB on a full scan.
+    /// shortcut: a hash collision drops a file (~100 per million), fine for a progress total, never for the scan itself.</param>
     public static IEnumerable<string> Enumerate(ScanKind kind, string? customRoot, IEnumerable<string> extraFiles,
-        IEnumerable<string> extraDirs, string skipDir)
+        IEnumerable<string> extraDirs, string skipDir, bool forCounting = false)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenHash = new HashSet<int>();
         var skip = Path.GetFullPath(skipDir).TrimEnd('\\') + "\\";
-        bool Take(string f) => !f.StartsWith(skip, StringComparison.OrdinalIgnoreCase) && seen.Add(f);
+        bool Take(string f) => !f.StartsWith(skip, StringComparison.OrdinalIgnoreCase)
+                               && (forCounting ? seenHash.Add(f.GetHashCode(StringComparison.OrdinalIgnoreCase)) : seen.Add(f));
 
         foreach (var f in extraFiles)
         {

@@ -81,6 +81,19 @@ public class SystemScannerReviewFixTests
     }
 
     [Fact]
+    public async Task Progress_CountsTotal_AndProcessedReachesIt()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        for (int i = 0; i < 5; i++) File.WriteAllText(Path.Combine(root, $"f{i}.txt"), $"x{i}");
+        var seen = new List<ScanProgress>();
+        await Scanner(p, [new FakeEngine()]).RunAsync(Custom(root), new SyncProgress<ScanProgress>(seen.Add), new PauseGate(), CancellationToken.None);
+        var after = seen.First(s => s.Phase.StartsWith("Başlangıç öğeleri")); // reported once the file stage (and the counter) finished
+        Assert.Equal((5L, 5L, true, 1, 1), (after.Processed, after.Counted, after.CountDone, after.Step, after.Steps));
+    }
+
+    [Fact]
     public async Task ExtensionMismatch_OnEveryScannedFile_IsSuspicious()
     {
         using var t = TestUtil.TempDir();

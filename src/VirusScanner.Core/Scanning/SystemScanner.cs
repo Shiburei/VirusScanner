@@ -5,7 +5,11 @@ using VirusScanner.Core.Engines;
 
 namespace VirusScanner.Core.Scanning;
 
-public sealed record ScanProgress(long Done, long Queued, string? Current, int Threats, string Phase);
+/// <param name="Processed">Files finished in any way (scanned, hash-only, excluded, unreadable); compare with <paramref name="Counted"/>.</param>
+/// <param name="Counted">Files found by the separate counting pass so far; the total once <paramref name="CountDone"/>.</param>
+/// <param name="Step">1 = file scan, then one step per outside scanner (MSRT, KVRT…), out of <paramref name="Steps"/>.</param>
+public sealed record ScanProgress(long Done, long Queued, string? Current, int Threats, string Phase,
+    long Processed = 0, long Counted = 0, bool CountDone = false, int Step = 0, int Steps = 0);
 
 /// <summary>Engines: "ClamAV", "YARA", "MSRT", "AdwCleaner", "HitmanPro", "KVRT".</summary>
 public sealed record ScanRequest(ScanKind Kind, string? CustomRoot, IReadOnlySet<string> Engines);
@@ -32,10 +36,13 @@ public sealed class SystemScanner(
         var hashOnly = new ConcurrentBag<string>();
         var unreadable = new ConcurrentBag<string>();
         var engineRuns = new List<EngineRun>();
-        long done = 0, queued = 0, skipped = 0;
-        bool cancelled = false;
+        long done = 0, queued = 0, skipped = 0, counted = 0;
+        bool cancelled = false, countDone = false;
+        var outside = systemScanners.Where(s => req.Engines.Contains(s.Name)).ToList();
+        int step = 1, steps = 1 + outside.Count;
         void Report(string phase, string? current = null) =>
-            progress.Report(new(Interlocked.Read(ref done), Interlocked.Read(ref queued), current, detections.Select(d => d.Target).Distinct().Count(), phase));
+            progress.Report(new(Interlocked.Read(ref done), Interlocked.Read(ref queued), current, detections.Select(d => d.Target).Distinct().Count(), phase,
+                Interlocked.Read(ref done) + Interlocked.Read(ref skipped) + unreadable.Count, Interlocked.Read(ref counted), Volatile.Read(ref countDone), step, steps));
 
         IReadOnlyList<PersistenceEntry> persistence = [];
         IReadOnlyList<string> processImages = [];
@@ -56,8 +63,24 @@ public sealed class SystemScanner(
             await using (var set = await startFileEngines(req, ct))
             {
                 foreach (var m in set.Missing) engineRuns.Add(new(m.Split(' ')[0], EngineStatus.Skipped, [], null, m));
-                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>());
-                var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraQuickDirs?.Invoke() ?? [], p.Quarantine);
+                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).ToList();
+                var extraDirs = extraQuickDirs?.Invoke() ?? [];
+                var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine);
+
+                // The scan queue holds at most 10,000 files, so it cannot tell the total; a separate pass only counts names.
+                var counter = Task.Run(() =>
+                {
+                    try
+                    {
+                        foreach (var _ in ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine, forCounting: true))
+                        {
+                            pct.ThrowIfCancellationRequested();
+                            Interlocked.Increment(ref counted);
+                        }
+                        Volatile.Write(ref countDone, true);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // no total: the UI stays on "counting"
+                }, pct);
 
                 var channel = Channel.CreateBounded<string>(10_000);
                 var producer = Task.Run(async () =>
@@ -137,7 +160,7 @@ public sealed class SystemScanner(
                 finally
                 {
                     pipelineCts.Cancel();
-                    try { await Task.WhenAll([.. hashers, producer]); } catch (OperationCanceledException) { }
+                    try { await Task.WhenAll([.. hashers, producer, counter]); } catch (OperationCanceledException) { }
                 }
                 foreach (var e in set.Engines)
                     engineRuns.Add(failedEngines.TryGetValue(e.Name, out var err)
@@ -150,9 +173,9 @@ public sealed class SystemScanner(
             foreach (var (path, hits, sig) in await Task.Run(() => AutostartHeuristics(persistence, processImages), ct))
                 heuristicTargets[path] = (heuristicTargets.TryGetValue(path, out var prev) ? [.. prev.Hits.Where(h => hits.All(x => x.Code != h.Code)), .. hits] : hits, sig);
 
-            foreach (var s in systemScanners)
+            foreach (var s in outside)
             {
-                if (!req.Engines.Contains(s.Name)) continue;
+                step++;
                 if (!s.IsAvailable(p)) { engineRuns.Add(new(s.Name, EngineStatus.Skipped, [], null, $"{s.Name} bulunamadı")); continue; }
                 Report($"{s.Name} çalışıyor (uzun sürebilir)");
                 EngineRun run;

@@ -43,6 +43,14 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [ObservableProperty] string _status = "";
     [ObservableProperty] ScanReport? _report;
     [ObservableProperty] string? _reportJsonPath;
+    [ObservableProperty] double _percent;
+    [ObservableProperty] string _percentText = "";
+    [ObservableProperty] bool _isIndeterminate = true;
+
+    ScanProgress? _last;
+    DateTime _stepStart;
+    (DateTime At, long Processed)? _rateStart;
+    readonly System.Windows.Threading.DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
 
     public ObservableCollection<EngineChoice> Engines { get; } = [];
     public ObservableCollection<Selectable<TargetResult>> Results { get; } = [];
@@ -53,7 +61,42 @@ public sealed partial class SystemScanViewModel : ObservableObject
     PauseGate? _pause;
     CancellationTokenSource? _cts;
 
-    public SystemScanViewModel() => RefreshEngines();
+    public SystemScanViewModel()
+    {
+        RefreshEngines();
+        _tick.Tick += (_, _) => UpdateProgress(); // keeps elapsed time and ETA moving between reports
+    }
+
+    void UpdateProgress()
+    {
+        if (_last is not { } sp) return;
+        Phase = (sp.Steps > 1 ? $"Adım {sp.Step}/{sp.Steps} · " : "") + sp.Phase;
+        var threats = $"{sp.Threats} tehdit";
+        if (sp.Step > 1) // MSRT, KVRT… report no progress of their own
+        {
+            IsIndeterminate = true; PercentText = "";
+            Counter = $"geçen süre {Clock(DateTime.Now - _stepStart)} · {threats}";
+        }
+        else if (sp.CountDone && sp.Counted > 0)
+        {
+            var f = Math.Min(1.0, (double)sp.Processed / sp.Counted);
+            IsIndeterminate = false; Percent = f * 100; PercentText = $"%{(int)Percent}";
+            var eta = "";
+            if (_rateStart is { } r && sp.Processed > r.Processed && f < 1 && DateTime.Now - r.At > TimeSpan.FromSeconds(5))
+                eta = " · kalan " + Remaining((DateTime.Now - r.At) * ((double)(sp.Counted - sp.Processed) / (sp.Processed - r.Processed)));
+            Counter = $"{sp.Processed:N0} / {sp.Counted:N0} dosya{eta} · {threats}";
+        }
+        else
+        {
+            IsIndeterminate = true; PercentText = "";
+            Counter = sp.Counted > 0 ? $"dosyalar sayılıyor: {sp.Counted:N0} · {threats}" : threats;
+        }
+    }
+
+    static string Clock(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"mm\:ss");
+
+    static string Remaining(TimeSpan t) => t.TotalMinutes < 1 ? "1 dk'dan az"
+        : t.TotalHours >= 1 ? $"~{(int)t.TotalHours} sa {t.Minutes} dk" : $"~{(int)Math.Ceiling(t.TotalMinutes)} dk";
 
     public void RefreshEngines()
     {
@@ -97,12 +140,18 @@ public sealed partial class SystemScanViewModel : ObservableObject
             (req, ct) => EngineFactory.StartFileEnginesAsync(p, ct, req.Engines.Contains("ClamAV"), req.Engines.Contains("YARA")),
             ExternalScanners.All, Services.Vt(),
             () => new PersistenceCollector().Collect(), ProcessCollector.ImagesAndModules, PersistenceCollector.BrowserExtensionDirs);
+        _last = null; _rateStart = null; _stepStart = DateTime.Now;
+        Percent = 0; PercentText = ""; IsIndeterminate = true;
         var progress = new Progress<ScanProgress>(sp =>
         {
-            Phase = sp.Phase;
-            Counter = $"{sp.Done:N0} / {sp.Queued:N0} dosya · {sp.Threats} tehdit";
+            if (sp.Step != _last?.Step) _stepStart = DateTime.Now;
+            // The rate is measured from the first scanned batch, so the slow preparation does not inflate the ETA.
+            if (_rateStart is null && sp.Step == 1 && sp.Processed > 0) _rateStart = (DateTime.Now, sp.Processed);
+            _last = sp;
             if (sp.Current != null) Current = sp.Current;
+            UpdateProgress();
         });
+        _tick.Start();
         try
         {
             var report = await Task.Run(() => scanner.RunAsync(new ScanRequest(kind, Custom ? CustomPath : null, chosen), progress, _pause, _cts.Token));
@@ -112,7 +161,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
         }
         finally
         {
-            IsRunning = false; IsPaused = false; Current = null;
+            _tick.Stop();
+            IsRunning = false; IsPaused = false; Current = null; PercentText = "";
         }
     }
 

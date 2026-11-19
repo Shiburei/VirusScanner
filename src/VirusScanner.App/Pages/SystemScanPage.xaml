@@ -64,9 +64,12 @@
             </StackPanel>
             <StackPanel Margin="0,10,0,0">
                 <DockPanel>
-                    <ProgressBar DockPanel.Dock="Right" Width="160" Height="6" IsIndeterminate="True" Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
-                    <TextBlock><Run Text="{Binding Phase, Mode=OneWay}" FontWeight="SemiBold" />  <Run Text="{Binding Counter, Mode=OneWay}" /></TextBlock>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText}" FontSize="22" FontWeight="SemiBold" Margin="12,0,0,0"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Bottom" />
+                    <TextBlock VerticalAlignment="Bottom" TextWrapping="Wrap"><Run Text="{Binding Phase, Mode=OneWay}" FontWeight="SemiBold" />  <Run Text="{Binding Counter, Mode=OneWay}" /></TextBlock>
                 </DockPanel>
+                <ProgressBar Height="6" Margin="0,6,0,4" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}"
+                             Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
                 <TextBlock Text="{Binding Current}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                 <TextBlock Text="{Binding Status}" Foreground="{StaticResource SuspiciousBrush}" Visibility="{Binding Status, Converter={StaticResource NullToCollapsed}}" TextWrapping="Wrap" />
             </StackPanel>
