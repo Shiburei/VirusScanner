@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
   Builds the portable release zip: VirusScanner.exe + engines\clamav + engines\yara.
-  With -Publish it also creates the GitHub release (tag v<Version>) in the public Shiburei/VirusScanner-releases repo with gh.
+  With -Publish it also creates the GitHub release (tag v<Version>) with gh.
 
 .EXAMPLE
   .\build-release.ps1            # build publish\release\VirusScanner-v<Version>-win-x64.zip
@@ -51,7 +51,6 @@ Compress-Archive -Path "$stage\*" -DestinationPath $zip
 if ($Publish) {
     $notes = Join-Path $root "docs\release-notes\v$version.md"
     if (-not (Test-Path $notes)) { throw "Release notu yok: $notes" }
-    # The source repo is private; the zip goes to the public download-only repo so anyone can get it without logging in.
-    gh release create "v$version" $zip --repo Shiburei/VirusScanner-releases --title "VirusScanner v$version" --notes-file $notes
+    gh release create "v$version" $zip --title "VirusScanner v$version" --notes-file $notes
     if ($LASTEXITCODE) { throw 'gh release create başarısız.' }
 }

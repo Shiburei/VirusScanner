@@ -63,12 +63,12 @@ Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: C
 - VirusTotal API anahtarı DPAPI ile şifrelenip saklanır.
 
 ## Başka bir bilgisayarda kullanım
-1. Public indirme reposu [Shiburei/VirusScanner-releases](https://github.com/Shiburei/VirusScanner-releases/releases/latest)'tan `VirusScanner-v<sürüm>-win-x64.zip` dosyasını indir. Giriş gerekmez; bu linki arkadaşlarınla paylaşabilirsin. Kaynak kod bu repoda private kalır. Exe imzasız olduğu için SmartScreen uyarısında **Ek bilgi → Yine de çalıştır** denir.
+1. Repodaki **Releases** bölümünden `VirusScanner-v<sürüm>-win-x64.zip` dosyasını indir. Repo private olduğu için GitHub hesabınla giriş yapmış olman gerekir. Exe imzasız olduğu için SmartScreen uyarısında **Ek bilgi → Yine de çalıştır** denir.
 2. Zip'i istediğin bir klasöre aç ve `VirusScanner.exe`'yi çalıştır. .NET kurmak gerekmez.
 3. Zip'te ClamAV ve YARA hazır gelir (`engines\clamav`, `engines\yara`). İlk açılışta uygulama kendini günceller: ClamAV imzaları (yaklaşık 110 MB), YARA kuralları, IP listeleri, MSRT ve KVRT iner.
 4. nmap ve diğer dış tarayıcılar zip'te yoktur; aşağıdaki gereksinimlere bak.
 
-Yeni bir release oluşturmak için sürümü `src\VirusScanner.App\VirusScanner.App.csproj` içindeki `<Version>` alanında yükselt, `docs\release-notes\v<sürüm>.md` dosyasını yaz ve şunu çalıştır (zip public repoya yüklenir):
+Yeni bir release oluşturmak için sürümü `src\VirusScanner.App\VirusScanner.App.csproj` içindeki `<Version>` alanında yükselt, `docs\release-notes\v<sürüm>.md` dosyasını yaz ve şunu çalıştır:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File build-release.ps1 -Publish
