@@ -22,7 +22,7 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
         return outPath;
     }
 
-    public async Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    public async Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct, Action<IncompleteScan>? onIncomplete = null)
     {
         var all = new List<Detection>();
         foreach (var batch in paths.Chunk(BatchSize))

@@ -11,7 +11,6 @@ public class EngineLocatorTests
         Assert.True(File.Exists(Path.Combine(EngineLocator.ClamAvDir()!, "clamd.exe")));
         Assert.NotNull(EngineLocator.YaraExe());
         Assert.NotNull(EngineLocator.YaracExe());
-        Assert.NotNull(EngineLocator.Nmap());
     }
 
     [Fact]

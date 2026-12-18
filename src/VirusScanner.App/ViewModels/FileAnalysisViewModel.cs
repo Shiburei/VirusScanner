@@ -70,7 +70,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
     public IReadOnlyList<EngineRow> Engines => Report?.Engines.Select(e => new EngineRow(e.Engine,
         e.Status switch
         {
-            EngineStatus.Ok => e.Detections.Count == 0 ? "temiz" : string.Join(", ", e.Detections.Select(d => d.ThreatName)),
+            EngineStatus.Ok => e.Detections.Count == 0 ? e.Error ?? "temiz" : string.Join(", ", e.Detections.Select(d => d.ThreatName)),
             _ => e.Error ?? e.Status.ToString(),
         })).ToList() ?? [];
 

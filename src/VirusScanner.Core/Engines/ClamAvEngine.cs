@@ -13,16 +13,24 @@ namespace VirusScanner.Core.Engines;
 public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
 {
     const int ChunkSize = 64 * 1024;
+    const string LimitPrefix = "Heuristics.Limits.Exceeded.";
+    /// <summary>clamd's own default; a Quick scan passes less, because a few big archives would otherwise take most of the time.</summary>
+    public static readonly TimeSpan DefaultTimeLimit = TimeSpan.FromSeconds(120);
     readonly Process _clamd;
     readonly int _port;
+    readonly TimeSpan _timeLimit;
+    // Batches overlap, so the limit is per engine: more connections than threads would only queue up inside clamd.
+    readonly SemaphoreSlim _slots = new(Environment.ProcessorCount);
 
     public string Name => "ClamAV";
+    public bool RemembersClean => true;
     internal int ProcessId => _clamd.Id;
 
-    ClamAvEngine(Process clamd, int port) { _clamd = clamd; _port = port; }
+    ClamAvEngine(Process clamd, int port, TimeSpan timeLimit) { _clamd = clamd; _port = port; _timeLimit = timeLimit; }
 
-    public static async Task<ClamAvEngine> StartAsync(AppPaths p, string clamDir, CancellationToken ct)
+    public static async Task<ClamAvEngine> StartAsync(AppPaths p, string clamDir, CancellationToken ct, TimeSpan? timeLimit = null)
     {
+        var limit = timeLimit ?? DefaultTimeLimit;
         p.EnsureCreated();
         int port = FreePort();
         var conf = Path.Combine(p.Data, "clamd.conf");
@@ -34,6 +42,8 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
             "StreamMaxLength 200M",
             "MaxFileSize 200M",
             "MaxScanSize 400M",
+            $"MaxScanTime {(long)limit.TotalMilliseconds}",
+            "AlertExceedsMax yes", // without it clamd answers OK for a file it gave up on
             "Foreground yes",
             $"LogFile {Path.Combine(p.Logs, "clamd.log")}",
             ""), new UTF8Encoding(false));
@@ -42,7 +52,7 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
         psi.ArgumentList.Add($"--config-file={conf}");
         var proc = Process.Start(psi) ?? throw new InvalidOperationException("clamd başlatılamadı");
         ChildProcessJob.Add(proc); // dies with the app even if the window is closed mid-scan
-        var engine = new ClamAvEngine(proc, port);
+        var engine = new ClamAvEngine(proc, port, limit);
 
         var deadline = DateTime.UtcNow.AddSeconds(120);
         while (DateTime.UtcNow < deadline)
@@ -118,18 +128,41 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
         throw new IOException($"ClamAV hatası: {reply}");
     }
 
-    public async Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    public async Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct, Action<IncompleteScan>? onIncomplete = null)
     {
         var found = new System.Collections.Concurrent.ConcurrentBag<Detection>();
         await Parallel.ForEachAsync(paths, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct },
             async (path, token) =>
             {
-                await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, ChunkSize, true);
-                var d = await ScanStreamAsync(fs, path, token);
-                if (d != null) found.Add(d);
+                await _slots.WaitAsync(token);
+                try
+                {
+                    await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, ChunkSize, true);
+                    var d = await ScanStreamAsync(fs, path, token);
+                    if (d is null) return;
+                    if (d.ThreatName.StartsWith(LimitPrefix, StringComparison.Ordinal)) onIncomplete?.Invoke(new(path, LimitText(d.ThreatName[LimitPrefix.Length..]), true));
+                    else found.Add(d);
+                }
+                catch (Exception e) when (e is IOException or SocketException && _clamd.HasExited)
+                {
+                    throw new InvalidOperationException($"clamd tarama sırasında kapandı (çıkış kodu {_clamd.ExitCode})", e);
+                }
+                // One bad file must not fail (and so restart) the whole batch.
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && onIncomplete != null)
+                {
+                    onIncomplete(new(path, e.Message, false));
+                }
+                finally { _slots.Release(); }
             });
         return found.ToList();
     }
+
+    string LimitText(string limit) => limit switch
+    {
+        "MaxScanTime" => $"{_timeLimit.TotalSeconds:0} saniyelik süre sınırı doldu",
+        "MaxFiles" => "içinde çok fazla dosya var",
+        _ => $"boyut sınırı aşıldı ({limit})",
+    };
 
     public async ValueTask DisposeAsync()
     {

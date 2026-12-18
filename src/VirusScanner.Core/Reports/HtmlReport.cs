@@ -149,7 +149,7 @@ public static class HtmlReport
 
         sb.Append("<h2>Motorlar</h2><table><tr><th>Motor</th><th>Sonuç</th></tr>");
         foreach (var e in f.Engines)
-            sb.Append($"<tr><td>{E(e.Engine)}</td><td>{(e.Status != EngineStatus.Ok ? E(e.Error ?? e.Status.ToString()) : e.Detections.Count == 0 ? "<span class=\"ok\">temiz</span>" : $"<span class=\"bad\">{E(string.Join(", ", e.Detections.Select(d => d.ThreatName)))}</span>")}</td></tr>");
+            sb.Append($"<tr><td>{E(e.Engine)}</td><td>{(e.Status != EngineStatus.Ok ? E(e.Error ?? e.Status.ToString()) : e.Detections.Count == 0 ? (e.Error is { } note ? E(note) : "<span class=\"ok\">temiz</span>") : $"<span class=\"bad\">{E(string.Join(", ", e.Detections.Select(d => d.ThreatName)))}</span>")}</td></tr>");
         sb.Append("</table>");
 
         if (f.Vt is { } vt)

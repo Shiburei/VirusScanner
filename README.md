@@ -16,6 +16,7 @@ Arka planda çalışmaz: servis, zamanlanmış görev veya gerçek zamanlı koru
 - **Motorlar:** ClamAV, YARA (YARA-Forge kuralları), MSRT, AdwCleaner, HitmanPro ve KVRT. Hangilerinin çalışacağı her taramada seçilir.
 - **Başlangıç öğeleri:** Run anahtarları, servisler, zamanlanmış görevler, WMI ve Başlangıç klasörü listelenir; imzasızlar en üstte gösterilir.
 - **Kontrol:** Tarama duraklatılabilir ve iptal edilebilir. 200 MB üstü dosyalar sadece hash ile kontrol edilir.
+- **Hız:** ClamAV'ın taradığı ve değişmemiş dosyalar 7 gün boyunca ona yeniden gönderilmez; YARA her taramada hepsine bakar. Hızlı taramada ClamAV dosya başına en fazla 30 saniye harcar (diğer profillerde 120). Sınıra takılan dosyalar temiz sayılmaz, "Taranamayanlar" listesinde gösterilir. Dış tarayıcılar ve VirusTotal sorguları aynı anda çalışır.
 - **Ek düğmeler:** ESET Online Scanner ve Housecall kendi pencerelerinde açılır.
 
 ### Dosya analizi
@@ -118,5 +119,6 @@ C# / .NET 10, WPF (Fluent tema), CommunityToolkit.Mvvm, PeNet, xUnit v3.
 ## Bilinen sınırlar
 - Gerçek zamanlı koruma yok, dinamik analiz (sandbox) yok.
 - ClamAV ve YARA kullanıcının yazabildiği klasörlerde durduğu için imza kontrolünden geçirilemez.
+- ClamAV'ın hatırladığı dosyalar `data\clean.cache` içinde durur. Yeni bir ClamAV imzası, değişmemiş bir dosyayı en fazla 7 gün geç yakalar. Her şeyi baştan taratmak için bu dosyayı sil.
 - MSRT bir klasörü hedef alamaz. Özel taramada hızlı modda, sadece Tam taramada tüm diskte çalışır.
 - KVRT kendi penceresinde çalışır; bulgular ve yapılan işlemler KVRT'nin kendi raporundadır.

@@ -28,9 +28,10 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
             {
                 try
                 {
-                    var d = await e.ScanFilesAsync([path, .. inner], ct);
+                    string? note = null;
+                    var d = await e.ScanFilesAsync([path, .. inner], ct, i => note = "tam taranamadı: " + i.Reason);
                     allDetections.AddRange(d);
-                    runs.Add(new(e.Name, EngineStatus.Ok, d.Where(x => Same(x.Target, path)).ToList(), null, null));
+                    runs.Add(new(e.Name, EngineStatus.Ok, d.Where(x => Same(x.Target, path)).ToList(), null, note));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

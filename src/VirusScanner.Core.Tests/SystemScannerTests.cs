@@ -10,8 +10,10 @@ sealed class FakeEngine(Action<IReadOnlyList<string>>? onCall = null) : IFileEng
 {
     public List<string> Seen { get; } = [];
     public string Name => "Fake";
-    public Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct)
+    public bool RemembersClean { get; init; }
+    public Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct, Action<IncompleteScan>? onIncomplete = null)
     {
+        foreach (var f in paths.Where(p => Path.GetFileName(p).StartsWith("limit"))) onIncomplete?.Invoke(new(f, "sınır", true));
         lock (Seen) Seen.AddRange(paths);
         onCall?.Invoke(paths);
         IReadOnlyList<Detection> d = paths.Where(p => Path.GetFileName(p).StartsWith("bad")).Select(p => new Detection("Fake", p, "Test.Bad", true))
@@ -23,7 +25,7 @@ sealed class FakeEngine(Action<IReadOnlyList<string>>? onCall = null) : IFileEng
 sealed class ThrowingEngine(Exception ex) : IFileEngine
 {
     public string Name => "Throwing";
-    public Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct) => throw ex;
+    public Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct, Action<IncompleteScan>? onIncomplete = null) => throw ex;
 }
 
 sealed class CountingVt(VtResult result) : IVtLookup
@@ -235,12 +237,12 @@ public class SystemScannerTests
         using var t = TestUtil.TempDir();
         var p = new AppPaths(t.File("app"));
         var root = Directory.CreateDirectory(t.File("scan")).FullName;
-        for (int i = 0; i < 5; i++) File.WriteAllText(Path.Combine(root, $"bad{i}.exe"), "x");
+        for (int i = 0; i < 50; i++) File.WriteAllText(Path.Combine(root, $"bad{i}.exe"), "x");
         using var cts = new CancellationTokenSource();
         var engine = new FakeEngine(_ => cts.Cancel());
         var report = await Scanner(p, engine, batch: 1).RunAsync(Custom(root), NoProgress, new PauseGate(), cts.Token);
         Assert.True(report.Cancelled);
-        Assert.InRange(report.Results.Count, 1, 4);
+        Assert.InRange(report.Results.Count, 1, 49);
     }
 
     [Fact]
@@ -260,5 +262,95 @@ public class SystemScannerTests
         gate.Resume();
         await run;
         Assert.Single(engine.Seen);
+    }
+}
+
+public class ScanSpeedTests
+{
+    static readonly IProgress<ScanProgress> NoProgress = new SyncProgress<ScanProgress>(_ => { });
+
+    sealed class FakeOutside(string name, Func<Task> run) : ISystemScanner
+    {
+        public string Name => name;
+        public bool IsAvailable(AppPaths p) => true;
+        public async Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct) { await run(); return new(name, EngineStatus.Ok, [], null, null); }
+    }
+
+    [Fact]
+    public async Task SecondScan_SkipsKnownClean_ButRescansThreatsAndIncomplete_UntilItExpires()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        foreach (var f in new[] { "clean.txt", "bad.exe", "limit.jar" }) File.WriteAllText(Path.Combine(root, f), f);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Parse("2026-12-18T12:00:00Z"));
+        async Task<(List<string?> Seen, ScanReport Report)> Scan()
+        {
+            var e = new FakeEngine { RemembersClean = true };
+            var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([e], [])), [], null, () => [], () => []) { Time = clock };
+            var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string>()), NoProgress, new PauseGate(), CancellationToken.None);
+            return (e.Seen.Select(Path.GetFileName).Order().ToList(), r);
+        }
+
+        var first = await Scan();
+        Assert.Equal(["bad.exe", "clean.txt", "limit.jar"], first.Seen);
+        Assert.Single(first.Report.Unreadable, u => u.Contains("limit.jar") && u.Contains("tam tarayamadı"));
+        Assert.Equal((3, 1), (first.Report.Stats.FilesScanned, first.Report.Stats.CleanCount)); // the incomplete file is not "clean"
+
+        var second = await Scan();
+        Assert.Equal(["bad.exe", "limit.jar"], second.Seen);
+        Assert.Contains(second.Report.EngineRuns, r => r.Engine == "Fake" && r.Error!.StartsWith("1 dosya"));
+
+        File.WriteAllText(Path.Combine(root, "clean.txt"), "değişti");
+        Assert.Contains("clean.txt", (await Scan()).Seen);
+
+        clock.Advance(CleanCache.MaxAge);
+        Assert.Contains("clean.txt", (await Scan()).Seen);
+    }
+
+    [Fact]
+    public void CleanCache_KeepsCleanAndGaveUpApart_AndSurvivesABrokenFile()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        string a = new('a', 64), b = new('b', 64);
+        var c = new CleanCache(p);
+        c.AddClean(a); c.AddGaveUp(b); c.Save();
+        var again = new CleanCache(p);
+        Assert.Equal((true, false, false, true), (again.IsKnownClean(a), again.IsKnownGaveUp(a), again.IsKnownClean(b), again.IsKnownGaveUp(b)));
+        File.WriteAllBytes(Path.Combine(p.Data, "clean.cache"), new byte[37]);
+        Assert.False(new CleanCache(p).IsKnownClean(a));
+    }
+
+    [Fact]
+    public async Task OutsideScanners_RunSideBySide_AndOneFailureStaysItsOwn()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        var bothStarted = new CountdownEvent(2);
+        Task Meet() => Task.Run(() => { bothStarted.Signal(); if (!bothStarted.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("sırayla çalıştı"); });
+        ISystemScanner[] outside = [new FakeOutside("A", Meet), new FakeOutside("Broken", () => throw new InvalidOperationException("bozuk")), new FakeOutside("B", Meet)];
+        var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([], [])), outside, null, () => [], () => []);
+        var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string> { "A", "Broken", "B" }), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Equal([("A", EngineStatus.Ok), ("Broken", EngineStatus.Failed), ("B", EngineStatus.Ok)], r.EngineRuns.Where(e => e.Engine != "VirusTotal").Select(e => (e.Engine, e.Status)));
+    }
+
+    [Fact]
+    public async Task CachedVt_AsksOnce_ExpiresAndNeverKeepsFailures()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.Parse("2026-12-18T12:00:00Z"));
+        var found = new CountingVt(new VtResult(VtStatus.Found, 2, 0, 70, [], null, null));
+        async Task Ask(IVtLookup vt) => await new VirusTotal.CachedVt(vt, p, clock).LookupAsync("abc", CancellationToken.None);
+        var down = new CountingVt(VtResult.Unavailable("kota"));
+        await Ask(down); await Ask(down);
+        Assert.Equal(2, down.Calls);
+        await Ask(found); await Ask(found);
+        Assert.Equal(1, found.Calls);
+        clock.Advance(TimeSpan.FromDays(7));
+        await Ask(found);
+        Assert.Equal(2, found.Calls);
     }
 }

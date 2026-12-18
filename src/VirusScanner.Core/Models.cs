@@ -47,10 +47,16 @@ public sealed record ScanReport(Guid Id, ScanKind Kind, DateTimeOffset StartedAt
     Analysis.FileReport? File = null,
     bool Cancelled = false);
 
+/// <param name="HitLimit">True when the engine gave up at a limit (time, size), so scanning again with the same limit gives the same result.</param>
+public sealed record IncompleteScan(string Path, string Reason, bool HitLimit);
+
 public interface IFileEngine
 {
     string Name { get; }
-    Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct);
+    /// <summary>True for slow engines: a file they already scanned is not sent to them again for <see cref="Scanning.CleanCache.MaxAge"/>.</summary>
+    bool RemembersClean => false;
+    /// <param name="onIncomplete">Called for each file that was not scanned completely, so it is never reported as clean. Reasons are Turkish.</param>
+    Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct, Action<IncompleteScan>? onIncomplete = null);
 }
 
 public interface IVtLookup

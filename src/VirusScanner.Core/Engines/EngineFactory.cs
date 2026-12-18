@@ -17,7 +17,8 @@ public static class EngineFactory
     public static string CompiledRulesPath(AppPaths p) => Path.Combine(p.Rules, "compiled.yarc");
 
     /// <summary>Starts ClamAV (clamd) and YARA if available. Caller disposes the set to stop clamd.</summary>
-    public static async Task<FileEngineSet> StartFileEnginesAsync(AppPaths p, CancellationToken ct, bool clamAv = true, bool yara = true)
+    public static async Task<FileEngineSet> StartFileEnginesAsync(AppPaths p, CancellationToken ct, bool clamAv = true, bool yara = true,
+        TimeSpan? clamAvTimeLimit = null)
     {
         var engines = new List<IFileEngine>();
         var missing = new List<string>();
@@ -27,7 +28,7 @@ public static class EngineFactory
             if (dir is null) missing.Add("ClamAV bulunamadı");
             else
             {
-                try { engines.Add(await ClamAvEngine.StartAsync(p, dir, ct)); }
+                try { engines.Add(await ClamAvEngine.StartAsync(p, dir, ct, clamAvTimeLimit)); }
                 catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException) { missing.Add("ClamAV başlatılamadı: " + e.Message); }
             }
         }

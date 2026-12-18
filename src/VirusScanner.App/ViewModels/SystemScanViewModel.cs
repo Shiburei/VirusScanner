@@ -137,8 +137,9 @@ public sealed partial class SystemScanViewModel : ObservableObject
         _cts = new CancellationTokenSource();
         var p = Services.Paths;
         var scanner = new SystemScanner(p, new Exclusions(p),
-            (req, ct) => EngineFactory.StartFileEnginesAsync(p, ct, req.Engines.Contains("ClamAV"), req.Engines.Contains("YARA")),
-            ExternalScanners.All, Services.Vt(),
+            (req, ct) => EngineFactory.StartFileEnginesAsync(p, ct, req.Engines.Contains("ClamAV"), req.Engines.Contains("YARA"),
+                req.Kind == ScanKind.Quick ? TimeSpan.FromSeconds(30) : null),
+            ExternalScanners.All, Services.Vt() is { } vt ? new VirusScanner.Core.VirusTotal.CachedVt(vt, p) : null,
             () => new PersistenceCollector().Collect(), ProcessCollector.ImagesAndModules, PersistenceCollector.BrowserExtensionDirs);
         _last = null; _rateStart = null; _stepStart = DateTime.Now;
         Percent = 0; PercentText = ""; IsIndeterminate = true;

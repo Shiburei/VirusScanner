@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using VirusScanner.Core.Engines;
 
 namespace VirusScanner.Core.Tests;
@@ -49,6 +50,37 @@ public class ClamAvEngineTests(ClamFixture fx) : IClassFixture<ClamFixture>
     public async Task CleanFile_NoDetection()
     {
         Assert.Empty(await fx.Engine.ScanFilesAsync([@"C:\Windows\System32\cmd.exe"], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ArchiveOverALimit_IsIncomplete_NotClean_AndStillFindsAThreat()
+    {
+        using var t = TestUtil.TempDir();
+        string Zip(string name, bool eicar)
+        {
+            var path = t.File(name);
+            using var z = ZipFile.Open(path, ZipArchiveMode.Create);
+            if (eicar) z.CreateEntryFromFile(TestUtil.WriteEicar(t.File("src")), "a.com");
+            for (int i = 0; i < 10_050; i++) using (var w = new StreamWriter(z.CreateEntry($"f{i}.txt").Open())) w.Write(i); // clamd's MaxFiles is 10,000
+            return path;
+        }
+        var incomplete = new System.Collections.Concurrent.ConcurrentBag<IncompleteScan>();
+        Assert.Empty(await fx.Engine.ScanFilesAsync([Zip("many.zip", false)], CancellationToken.None, incomplete.Add));
+        Assert.True(Assert.Single(incomplete).HitLimit);
+        Assert.Contains("Eicar", Assert.Single(await fx.Engine.ScanFilesAsync([Zip("bad.zip", true)], CancellationToken.None, incomplete.Add)).ThreatName);
+    }
+
+    [Fact]
+    public async Task LockedFile_DoesNotFailTheBatch()
+    {
+        using var t = TestUtil.TempDir();
+        var eicar = TestUtil.WriteEicar(t.Path);
+        var locked = t.File("locked.txt");
+        File.WriteAllText(locked, "x");
+        using var hold = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var incomplete = new System.Collections.Concurrent.ConcurrentBag<IncompleteScan>();
+        Assert.Single(await fx.Engine.ScanFilesAsync([locked, eicar], CancellationToken.None, incomplete.Add));
+        Assert.Equal((locked, false), (Assert.Single(incomplete).Path, incomplete.First().HitLimit));
     }
 
     [Fact]
