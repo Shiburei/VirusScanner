@@ -124,6 +124,7 @@ public sealed class SystemScanner(
                     await foreach (var f in channel.Reader.ReadAllAsync(pct))
                     {
                         await pause.WaitAsync(pct);
+                        if (YaraEngine.IsOwnListFile(f)) continue;
                         if (exclusions.IsExcludedPath(f)) { Interlocked.Increment(ref skipped); continue; }
                         try
                         {

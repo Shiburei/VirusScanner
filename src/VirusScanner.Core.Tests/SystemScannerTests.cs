@@ -323,6 +323,30 @@ public class ScanSpeedTests
     }
 
     [Fact]
+    public async Task OwnYaraListFile_IsSkipped_ButALookalikeIsScanned()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var own = YaraEngine.NewListFile();
+        var lookalike = t.File($"vs-yara-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(own, "x");
+        File.WriteAllText(lookalike, "x");
+        try
+        {
+            async Task<List<string>> Seen(string file)
+            {
+                var e = new FakeEngine();
+                var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([e], [])), [], null, () => [], () => []);
+                Assert.Empty((await s.RunAsync(new(ScanKind.Custom, file, new HashSet<string>()), NoProgress, new PauseGate(), CancellationToken.None)).Unreadable);
+                return e.Seen;
+            }
+            Assert.Empty(await Seen(own));
+            Assert.Equal([lookalike], await Seen(lookalike));
+        }
+        finally { File.Delete(own); }
+    }
+
+    [Fact]
     public async Task OutsideScanners_RunSideBySide_AndOneFailureStaysItsOwn()
     {
         using var t = TestUtil.TempDir();

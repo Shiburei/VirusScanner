@@ -9,6 +9,19 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
 
     public string Name => "YARA";
 
+    // Exact paths, not a name pattern: a pattern would let malware hide by using the same name.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> OwnLists = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for a list file this process made in Temp, which a scan of Temp would otherwise pick up and report.</summary>
+    public static bool IsOwnListFile(string path) => OwnLists.ContainsKey(path);
+
+    internal static string NewListFile()
+    {
+        var f = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"vs-yara-{Guid.NewGuid():N}.txt"));
+        OwnLists[f] = 0;
+        return f;
+    }
+
     public static async Task<string> CompileAsync(string yaracExe, IReadOnlyList<string> ruleFiles, string outPath, CancellationToken ct)
     {
         var tmp = outPath + ".tmp";
@@ -27,7 +40,7 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
         var all = new List<Detection>();
         foreach (var batch in paths.Chunk(BatchSize))
         {
-            var list = Path.Combine(Path.GetTempPath(), $"vs-yara-{Guid.NewGuid():N}.txt");
+            var list = NewListFile();
             try
             {
                 // yara64 on Windows reads --scan-list as UTF-16LE (no BOM); this also covers non-ASCII paths.
