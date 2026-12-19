@@ -141,7 +141,7 @@ public partial class DashboardPage : UserControl
         };
         if (dlg.ShowDialog() != true) return;
         var n = EngineSetup.CopyUserScanners(Services.Paths, dlg.FolderName);
-        MessageBox.Show($"{n} dosya engines klasörüne kopyalandı (orijinallere dokunulmadı).", "VirusScanner");
+        await MainWindow.Instance.AskAsync("Tarayıcılar kopyalandı", $"{n} dosya engines klasörüne kopyalandı (orijinallere dokunulmadı).", "Tamam", no: null);
         await RefreshAsync();
     }
 

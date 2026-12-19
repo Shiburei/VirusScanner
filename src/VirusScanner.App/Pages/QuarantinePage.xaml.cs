@@ -19,12 +19,11 @@ public partial class QuarantinePage : UserControl
 
     List<QuarantineItem> Selected() => Grid.SelectedItems.Cast<QuarantineItem>().ToList();
 
-    void Restore(object sender, RoutedEventArgs e)
+    async void Restore(object sender, RoutedEventArgs e)
     {
         var sel = Selected();
         if (sel.Count == 0) return;
-        if (MessageBox.Show($"{sel.Count} dosya orijinal yerine geri yüklenecek. Zararlı olabilirler. Devam edilsin mi?", "Geri yükle",
-                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (!await MainWindow.Instance.AskAsync("Geri yüklensin mi?", $"{sel.Count} dosya orijinal yerine geri yüklenecek. Zararlı olabilirler.", "Geri yükle")) return;
         var done = new List<string>();
         foreach (var i in sel)
         {
@@ -35,12 +34,11 @@ public partial class QuarantinePage : UserControl
         Refresh();
     }
 
-    void Delete(object sender, RoutedEventArgs e)
+    async void Delete(object sender, RoutedEventArgs e)
     {
         var sel = Selected();
         if (sel.Count == 0) return;
-        if (MessageBox.Show($"{sel.Count} dosya kalıcı olarak silinecek ve geri alınamaz.", "Kalıcı sil",
-                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (!await MainWindow.Instance.AskAsync("Kalıcı olarak silinsin mi?", $"{sel.Count} dosya kalıcı olarak silinecek ve geri alınamaz.", "Kalıcı sil")) return;
         foreach (var i in sel) _q.Delete(i.Id);
         Status.Text = $"{sel.Count} dosya silindi.";
         Refresh();

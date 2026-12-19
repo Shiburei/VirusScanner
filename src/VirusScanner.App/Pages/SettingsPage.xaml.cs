@@ -61,9 +61,9 @@ public partial class SettingsPage : UserControl
         Refresh();
     }
 
-    void DeleteKey(object sender, RoutedEventArgs e)
+    async void DeleteKey(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show("Kayıtlı VirusTotal anahtarı silinsin mi?", "Ayarlar", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (!await MainWindow.Instance.AskAsync("Anahtar silinsin mi?", "Kayıtlı VirusTotal anahtarı silinecek. VirusTotal özellikleri yeni bir anahtar girene kadar kapalı kalır.", "Anahtarı sil")) return;
         Services.Keys.Delete();
         Refresh();
     }

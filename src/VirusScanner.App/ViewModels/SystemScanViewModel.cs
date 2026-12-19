@@ -239,24 +239,23 @@ public sealed partial class SystemScanViewModel : ObservableObject
     List<Selectable<TargetResult>> SelectedFiles() =>
         Results.Where(r => r.IsSelected && File.Exists(r.Item.Path)).ToList();
 
-    static bool Confirm(string title, string text, IEnumerable<string> items) =>
-        MessageBox.Show(text + "\n\n" + string.Join("\n", items.Take(15)) + (items.Count() > 15 ? $"\n… ve {items.Count() - 15} tane daha" : ""),
-            title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+    static Task<bool> Confirm(string title, string text, IEnumerable<string> items, string yes) =>
+        MainWindow.Instance.AskAsync(title, text + "\n\n" + string.Join("\n", items.Take(15)) + (items.Count() > 15 ? $"\n… ve {items.Count() - 15} tane daha" : ""), yes);
 
     [RelayCommand]
-    void QuarantineSelected() => QuarantineInternal(killFirst: false);
+    Task QuarantineSelected() => QuarantineInternal(killFirst: false);
 
     [RelayCommand]
-    void KillAndQuarantineSelected() => QuarantineInternal(killFirst: true);
+    Task KillAndQuarantineSelected() => QuarantineInternal(killFirst: true);
 
-    void QuarantineInternal(bool killFirst)
+    async Task QuarantineInternal(bool killFirst)
     {
         var sel = SelectedFiles();
         if (sel.Count == 0) { Status = "Karantina için diskte duran en az bir dosya seç."; return; }
         var text = killFirst
             ? "Bu dosyalardan çalışan süreçler sonlandırılacak (kritik Windows süreçleri hariç) ve dosyalar karantinaya alınacak. Karantinadan geri yüklenebilir."
             : "Bu dosyalar karantinaya alınacak. Karantinadan geri yüklenebilir.";
-        if (!Confirm("Karantinaya al", text, sel.Select(s => s.Item.Path))) return;
+        if (!await Confirm(killFirst ? "Sonlandırılıp karantinaya alınsın mı?" : "Karantinaya alınsın mı?", text, sel.Select(s => s.Item.Path), killFirst ? "Sonlandır ve al" : "Karantinaya al")) return;
         var q = new Quarantine(Services.Paths);
         foreach (var s in sel)
         {
@@ -275,11 +274,11 @@ public sealed partial class SystemScanViewModel : ObservableObject
     }
 
     [RelayCommand]
-    void MarkFalsePositive()
+    async Task MarkFalsePositive()
     {
         var sel = Results.Where(r => r.IsSelected && r.Item.Sha256 != null).ToList();
         if (sel.Count == 0) return;
-        if (!Confirm("Yanlış pozitif", "Bu dosyaların hash'leri hariç tutma listesine eklenecek; sonraki taramalarda atlanacaklar.", sel.Select(s => s.Item.Path))) return;
+        if (!await Confirm("Yanlış pozitif olarak işaretlensin mi?", "Bu dosyaların hash'leri hariç tutma listesine eklenecek; sonraki taramalarda atlanacaklar.", sel.Select(s => s.Item.Path), "İşaretle")) return;
         var ex = new Exclusions(Services.Paths);
         foreach (var s in sel) { ex.MarkFalsePositive(s.Item); s.Note = "Yanlış pozitif olarak işaretlendi"; s.IsSelected = false; }
     }
@@ -303,13 +302,13 @@ public sealed partial class SystemScanViewModel : ObservableObject
     }
 
     [RelayCommand]
-    void RemovePersistence()
+    async Task RemovePersistence()
     {
         var sel = Persistence.Where(r => r.IsSelected).ToList();
         if (sel.Count == 0) { Status = "Kaldırmak için başlangıç listesinden öğe seç."; return; }
-        if (!Confirm("Başlangıç öğesini kaldır",
+        if (!await Confirm("Başlangıçtan kaldırılsın mı?",
                 "Seçilen öğeler devre dışı bırakılacak (servis/görev devre dışı, kayıt değeri yedeklenip silinir, Winlogon varsayılana döner). WMI dışındakiler geri alınabilir.",
-                sel.Select(s => $"{s.Item.Kind}: {s.Item.Name} — {s.Item.Command}"))) return;
+                sel.Select(s => $"{s.Item.Kind}: {s.Item.Name} — {s.Item.Command}"), "Kaldır")) return;
         var remover = new PersistenceRemover(Services.Paths);
         foreach (var s in sel)
         {

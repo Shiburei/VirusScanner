@@ -41,8 +41,8 @@ public sealed partial class NetworkViewModel : ObservableObject
         {
             var subnets = LanScanner.LocalSubnets();
             if (subnets.Any(s => s.IsPublicProfile) &&
-                MessageBox.Show("Genel (public) bir ağdasın. Bu ağdaki cihazları taramak başkalarının cihazlarını taramak demek ve ağ yöneticisi tarafından saldırı olarak görülebilir. Yine de taransın mı?",
-                    "Yerel ağ taraması", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                !await MainWindow.Instance.AskAsync("Yerel ağ da taransın mı?",
+                    "Genel (public) bir ağdasın. Bu ağdaki cihazları taramak başkalarının cihazlarını taramak demek ve ağ yöneticisi tarafından saldırı olarak görülebilir.", "Yine de tara", "Hayır, atla"))
                 lan = false;
         }
         IsRunning = true; Status = "";

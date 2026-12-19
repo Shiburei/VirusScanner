@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using VirusScanner.App.Pages;
 
@@ -79,24 +80,46 @@ public partial class MainWindow : Window
         }
     }
 
-    TaskCompletionSource<bool>? _vtAnswer;
+    readonly SemaphoreSlim _questions = new(1, 1); // a running scan can ask about VirusTotal while another question is open
+    TaskCompletionSource<bool>? _answer;
+
+    /// <param name="no">Null for a message that only needs to be read.</param>
+    public Task<bool> AskAsync(string title, string text, string yes, string? no = "Vazgeç") => ShowQuestionAsync(title, text, yes, no);
 
     public Task<bool> AskVirusTotalAsync(int files, string time, DateTime end)
     {
         (VtFiles.Text, VtTime.Text, VtEnd.Text) = ($"{files}", time, $"{end:HH:mm}");
-        _vtAnswer = new();
-        VtQuestion.Visibility = Visibility.Visible;
-        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
-        Activate(); // the scan waits for the answer, so the taskbar button blinks when another program is in front
-        VtYes.Focus();
-        return _vtAnswer.Task;
+        return ShowQuestionAsync("VirusTotal'a sorulsun mu?", null, "Evet, sor", "Hayır, atla");
     }
 
-    void VtAnswer(object sender, RoutedEventArgs e)
+    /// <param name="text">Null shows the VirusTotal facts instead.</param>
+    async Task<bool> ShowQuestionAsync(string title, string? text, string yes, string? no)
     {
-        VtQuestion.Visibility = Visibility.Collapsed;
-        _vtAnswer?.TrySetResult(sender == VtYes);
+        await _questions.WaitAsync();
+        var focused = Keyboard.FocusedElement;
+        try
+        {
+            (QuestionTitle.Text, QuestionText.Text, QuestionYes.Content, QuestionNo.Content) = (title, text, yes, no);
+            QuestionText.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+            VtFacts.Visibility = text is null ? Visibility.Visible : Visibility.Collapsed;
+            QuestionNo.Visibility = no is null ? Visibility.Collapsed : Visibility.Visible;
+            QuestionYes.IsCancel = no is null; // Esc closes a plain message too
+            _answer = new();
+            Question.Visibility = Visibility.Visible;
+            if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+            Activate(); // a scan waits for the answer, so the taskbar button blinks when another program is in front
+            QuestionYes.Focus();
+            return await _answer.Task;
+        }
+        finally
+        {
+            Question.Visibility = Visibility.Collapsed;
+            focused?.Focus();
+            _questions.Release();
+        }
     }
+
+    void AnswerQuestion(object sender, RoutedEventArgs e) => _answer?.TrySetResult(sender == QuestionYes);
 
     public void AnalyzeFile(string path)
     {
@@ -139,8 +162,9 @@ public partial class MainWindow : Window
 
     void OnFileDropped(string path)
     {
+        if (Question.IsVisible) return; // the open question may be about the file that is shown now
         if (System.IO.File.Exists(path)) AnalyzeFile(path);
-        else MessageBox.Show(this, "Dosya analizi için bir dosya bırak (klasör değil).", "VirusScanner");
+        else _ = AskAsync("Klasör analiz edilemez", "Dosya analizi için bir dosya bırak (klasör değil).", "Tamam", no: null);
     }
 
     [DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint msg, uint action, IntPtr changeInfo);

@@ -151,10 +151,8 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
     async Task UploadVtAsync()
     {
         if (Report is null) return;
-        var ok = MessageBox.Show(
-            "Dosya VirusTotal'a yüklenecek. Yüklenen dosyalar ücretli VirusTotal kullanıcıları tarafından indirilebilir. Kişisel belge yükleme. Devam edilsin mi?",
-            "VirusTotal'a yükle", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
-        if (!ok) return;
+        if (!await MainWindow.Instance.AskAsync("VirusTotal'a yüklensin mi?",
+                $"{Report.Facts.Path}\n\nYüklenen dosyalar ücretli VirusTotal kullanıcıları tarafından indirilebilir. Kişisel belge yükleme.", "Yükle")) return;
         var vt = Services.Vt();
         if (vt is null) { Status = "VirusTotal API anahtarı yok."; return; }
         IsBusy = true;

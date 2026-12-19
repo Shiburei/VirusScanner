@@ -11,6 +11,7 @@ public partial class App : Application
         AppPaths.Default.EnsureCreated();
         DispatcherUnhandledException += (_, ex) =>
         {
+            // a Windows box on purpose: the app's own window may be what broke
             MessageBox.Show(ex.Exception.Message, "VirusScanner — beklenmeyen hata", MessageBoxButton.OK, MessageBoxImage.Error);
             ex.Handled = true;
         };
