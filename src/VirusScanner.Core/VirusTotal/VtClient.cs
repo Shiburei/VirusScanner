@@ -32,6 +32,9 @@ public sealed class VtClient : IVtLookup
         return key is null ? null : new VtClient(http ?? new HttpClient { Timeout = TimeSpan.FromMinutes(10) }, key);
     }
 
+    /// <summary>How long a fresh client needs for this many lookups: a full window after every 4, plus about a second per request.</summary>
+    public static TimeSpan Estimate(int lookups) => lookups <= 0 ? TimeSpan.Zero : Window * ((lookups - 1) / RequestsPerWindow) + TimeSpan.FromSeconds(lookups);
+
     async Task ThrottleAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);

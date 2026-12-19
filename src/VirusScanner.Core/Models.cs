@@ -62,6 +62,8 @@ public interface IFileEngine
 
 public interface IVtLookup
 {
+    /// <summary>True when the answer is already stored, so asking costs no request and no waiting.</summary>
+    bool IsKnown(string sha256) => false;
     Task<VtResult> LookupAsync(string sha256, CancellationToken ct);
 }
 

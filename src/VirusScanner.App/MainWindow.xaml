@@ -33,5 +33,30 @@
         </Border>
 
         <ContentControl x:Name="Host" Grid.Column="1" Margin="12,16,16,16" />
+
+        <!-- Question inside the window: a Windows message box would ignore the app's theme -->
+        <Grid x:Name="VtQuestion" Grid.ColumnSpan="2" Background="#99000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+            <Border Width="440" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <StackPanel>
+                    <TextBlock Text="VirusTotal'a sorulsun mu?" Style="{StaticResource PageTitle}" FontSize="20" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                        <TextBlock Text="Sorulacak dosya" Margin="0,0,0,6" />
+                        <TextBlock x:Name="VtFiles" Grid.Column="1" FontWeight="SemiBold" />
+                        <TextBlock Grid.Row="1" Text="Tahmini süre" Margin="0,0,0,6" />
+                        <TextBlock x:Name="VtTime" Grid.Row="1" Grid.Column="1" FontWeight="SemiBold" />
+                        <TextBlock Grid.Row="2" Text="Tahmini bitiş" />
+                        <TextBlock x:Name="VtEnd" Grid.Row="2" Grid.Column="1" FontWeight="SemiBold" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource Muted}" Text="Dosyalar yüklenmez, yalnız kimlikleri (hash) sorulur. Atlarsan tarama VirusTotal'ı beklemeden biter." />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                        <Button x:Name="VtYes" Content="Evet, sor" Click="VtAnswer" IsDefault="True" Style="{DynamicResource AccentButtonStyle}" MinWidth="110" Margin="0,0,8,0" />
+                        <Button Content="Hayır, atla" Click="VtAnswer" IsCancel="True" MinWidth="110" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

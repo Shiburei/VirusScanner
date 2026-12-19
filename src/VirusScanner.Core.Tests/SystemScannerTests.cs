@@ -71,6 +71,36 @@ public class SystemScannerReviewFixTests
         Assert.Contains(report.EngineRuns, r => r.Engine == "VirusTotal" && r.Status == EngineStatus.Failed && r.Error!.Contains("kota"));
     }
 
+    [Theory]
+    [InlineData(true, 3, EngineStatus.Ok)]
+    [InlineData(false, 0, EngineStatus.Skipped)]
+    public async Task Vt_AsksUserOnce_AndFollowsTheAnswer(bool answer, int calls, EngineStatus status)
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        for (int i = 0; i < 3; i++) File.WriteAllText(Path.Combine(root, $"sus{i}.exe"), $"x{i}");
+        var vt = new CountingVt(new VtResult(VtStatus.Found, 0, 0, 70, [], null, null));
+        var asked = new List<(int, TimeSpan)>();
+        var cached = new VirusTotal.CachedVt(vt, p);
+        async Task<ScanReport> Scan() => await new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([new FakeEngine()], [])), [], cached, () => [], () => [])
+            { ConfirmVt = (n, time) => { asked.Add((n, time)); return Task.FromResult(answer); } }
+            .RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        var report = await Scan();
+        Assert.Equal([(3, TimeSpan.FromSeconds(3))], asked);
+        Assert.Equal(calls, vt.Calls);
+        Assert.Equal(status, Assert.Single(report.EngineRuns, r => r.Engine == "VirusTotal").Status);
+        await Scan();
+        Assert.Equal(answer ? 1 : 2, asked.Count); // answers already stored need no question
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(4, 4)]
+    [InlineData(5, 65)]
+    [InlineData(20, 260)]
+    public void VtEstimate_FollowsTheRateLimit(int files, int seconds) => Assert.Equal(TimeSpan.FromSeconds(seconds), VirusTotal.VtClient.Estimate(files));
+
     [Fact]
     public async Task HashOnlyFiles_UncheckedByVt_AreListed()
     {

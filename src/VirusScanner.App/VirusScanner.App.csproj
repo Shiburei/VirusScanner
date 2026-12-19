@@ -12,7 +12,7 @@
     <!-- WPF windows without an Icon fall back to the exe icon, so this one line covers title bar and taskbar too -->
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>VirusScanner</Product>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <!-- WPF0001: Fluent ThemeMode is marked experimental -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>

@@ -174,7 +174,10 @@ public sealed partial class SystemScanViewModel : ObservableObject
             (req, ct) => EngineFactory.StartFileEnginesAsync(p, ct, req.Engines.Contains("ClamAV"), req.Engines.Contains("YARA"),
                 req.Kind is ScanKind.Quick or ScanKind.Flash ? TimeSpan.FromSeconds(30) : null),
             ExternalScanners.All, Services.Vt() is { } vt ? new VirusScanner.Core.VirusTotal.CachedVt(vt, p) : null,
-            () => new PersistenceCollector().Collect(), ProcessCollector.ImagesAndModules, PersistenceCollector.BrowserExtensionDirs);
+            () => new PersistenceCollector().Collect(), ProcessCollector.ImagesAndModules, PersistenceCollector.BrowserExtensionDirs)
+        {
+            ConfirmVt = (files, time) => Application.Current.Dispatcher.InvokeAsync(() => MainWindow.Instance.AskVirusTotalAsync(files, Remaining(time), DateTime.Now + time)).Task.Unwrap(),
+        };
         _last = null; _rateStart = null; _stepStart = DateTime.Now;
         Percent = 0; PercentText = ""; IsIndeterminate = true;
         var progress = new Progress<ScanProgress>(sp =>

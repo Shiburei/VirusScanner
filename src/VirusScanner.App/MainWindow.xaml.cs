@@ -79,6 +79,25 @@ public partial class MainWindow : Window
         }
     }
 
+    TaskCompletionSource<bool>? _vtAnswer;
+
+    public Task<bool> AskVirusTotalAsync(int files, string time, DateTime end)
+    {
+        (VtFiles.Text, VtTime.Text, VtEnd.Text) = ($"{files}", time, $"{end:HH:mm}");
+        _vtAnswer = new();
+        VtQuestion.Visibility = Visibility.Visible;
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+        Activate(); // the scan waits for the answer, so the taskbar button blinks when another program is in front
+        VtYes.Focus();
+        return _vtAnswer.Task;
+    }
+
+    void VtAnswer(object sender, RoutedEventArgs e)
+    {
+        VtQuestion.Visibility = Visibility.Collapsed;
+        _vtAnswer?.TrySetResult(sender == VtYes);
+    }
+
     public void AnalyzeFile(string path)
     {
         Navigate("file");

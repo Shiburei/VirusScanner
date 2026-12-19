@@ -32,6 +32,8 @@ public sealed class SystemScanner(
     // As many as ClamAV has threads: with fewer, the batches that wait for one slow archive leave most of its threads idle.
     static readonly int BatchesAtOnce = Math.Max(8, Environment.ProcessorCount);
     internal TimeProvider Time { get; init; } = TimeProvider.System;
+    /// <summary>Asked once per scan, before the first VirusTotal request: (files to ask about, estimated time) -> go on? Null asks nobody and goes on.</summary>
+    public Func<int, TimeSpan, Task<bool>>? ConfirmVt { get; init; }
     internal IReadOnlyList<string>? FlashRoots { get; init; }
     /// <summary>When the last Flash or Full scan started; the next Flash scan looks at what changed after it.</summary>
     string BaselineFile => Path.Combine(p.Data, "flash-baseline.json");
@@ -69,6 +71,8 @@ public sealed class SystemScanner(
         var failedEngines = new ConcurrentDictionary<string, string>();
         var vtResults = new Dictionary<string, VtResult>(StringComparer.OrdinalIgnoreCase);
         string? vtError = null;
+        bool? vtAllowed = null; // null: not asked yet
+        var vtDeclined = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         List<TargetResult> Evaluate()
         {
             var byTarget = detections.GroupBy(d => d.Target, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => (IReadOnlyList<Detection>)g.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -255,8 +259,12 @@ public sealed class SystemScanner(
                 if (vt is null || vtError != null) return;
                 var candidates = Evaluate().Where(r => r.Sha256 != null && !vtResults.ContainsKey(r.Path) && (r.Verdict == Verdict.Suspicious || hashOnly.Contains(r.Path)))
                     .OrderByDescending(r => r.Verdict == Verdict.Suspicious).Take(VtLookupMax - vtResults.Count).ToList();
+                var toAsk = candidates.Where(c => !vt.IsKnown(c.Sha256!)).Select(c => c.Sha256!).Distinct().Count();
+                if (toAsk > 0) vtAllowed ??= ConfirmVt is null || await ConfirmVt(toAsk, VirusTotal.VtClient.Estimate(toAsk));
+                ct.ThrowIfCancellationRequested();
                 foreach (var c in candidates)
                 {
+                    if (vtAllowed == false && !vt.IsKnown(c.Sha256!)) { vtDeclined.Add(c.Path); continue; } // stored answers are free, so they still count
                     var vr = await vt.LookupAsync(c.Sha256!, ct);
                     // Bad key, quota or no network will not get better within this scan: stop instead of waiting per file.
                     if (vr.Status == VtStatus.Unavailable) { vtError = vr.Error; break; }
@@ -273,7 +281,9 @@ public sealed class SystemScanner(
         var results = Evaluate();
         if (vt is null) engineRuns.Add(new("VirusTotal", EngineStatus.Skipped, [], null, "API anahtarı yok"));
         else if (!cancelled || vtResults.Count > 0)
-            engineRuns.Add(vtError is null
+            engineRuns.Add(vtDeclined.Count > 0
+                ? new("VirusTotal", EngineStatus.Skipped, [], null, $"sen istemediğin için {vtDeclined.Count} dosya sorulmadı")
+                : vtError is null
                 ? new("VirusTotal", EngineStatus.Ok, [], null, $"{vtResults.Count} dosya soruldu")
                 : new("VirusTotal", EngineStatus.Failed, [], null, $"kullanılamadı: {vtError}"));
         var unchecked200 = hashOnly.Where(h => !vtResults.ContainsKey(h)).Select(big => $"{big}: 200 MB üstü; sadece hash alındı, VirusTotal ile kontrol edilemedi");

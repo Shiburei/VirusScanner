@@ -12,16 +12,19 @@ public sealed class CachedVt(IVtLookup inner, AppPaths p, TimeProvider? time = n
 
     bool IsFresh(Entry e) => _time.GetUtcNow() - e.At < (e.Result.Status == VtStatus.Found ? FoundMaxAge : NotFoundMaxAge);
 
+    Dictionary<string, Entry> Entries => _entries ??= JsonStore.Load(_file, () => new Dictionary<string, Entry>()).Where(e => IsFresh(e.Value)).ToDictionary();
+
+    public bool IsKnown(string sha256) => Entries.TryGetValue(sha256, out var e) && IsFresh(e);
+
     /// <summary>Not thread-safe: a scan asks one file at a time.</summary>
     public async Task<VtResult> LookupAsync(string sha256, CancellationToken ct)
     {
-        _entries ??= JsonStore.Load(_file, () => new Dictionary<string, Entry>()).Where(e => IsFresh(e.Value)).ToDictionary();
-        if (_entries.TryGetValue(sha256, out var known) && IsFresh(known)) return known.Result;
+        if (IsKnown(sha256)) return Entries[sha256].Result;
         var r = await inner.LookupAsync(sha256, ct);
         if (r.Status is VtStatus.Found or VtStatus.NotFound)
         {
-            _entries[sha256] = new(_time.GetUtcNow(), r);
-            try { JsonStore.Save(_file, _entries); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            Entries[sha256] = new(_time.GetUtcNow(), r);
+            try { JsonStore.Save(_file, Entries); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         return r;
     }
