@@ -33,10 +33,10 @@ public static class ScanTargets
 
         IEnumerable<(string Dir, bool ExecOnly)> roots = kind switch
         {
-            ScanKind.Full => DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => (d.RootDirectory.FullName, false)),
+            ScanKind.Full => FixedDrives().Select(d => (d, false)),
             ScanKind.Custom => customRoot is null ? [] : [(customRoot, false)],
             ScanKind.Quick => QuickRoots().Concat(extraDirs.Select(d => (d, false))),
-            _ => [],
+            _ => [], // Flash: the changed files arrive as extraFiles
         };
 
         foreach (var (dir, execOnly) in roots)
@@ -55,7 +55,26 @@ public static class ScanTargets
             yield return Path.GetFullPath(customRoot);
     }
 
-    static IEnumerable<(string, bool)> QuickRoots()
+    public static IEnumerable<string> FixedDrives() =>
+        DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => d.RootDirectory.FullName);
+
+    /// <summary>
+    /// Which changed files a Flash scan looks at: everything a Quick scan would, plus the rest of the drives. Windows and
+    /// <paramref name="appRoot"/> (signatures, rules, reports) rewrite data files all day, so there only programs count, as in AppData.
+    /// </summary>
+    public static Func<string, bool> FlashFilter(IEnumerable<string> extraDirs, string appRoot)
+    {
+        static string Slash(string d) => Path.GetFullPath(d).TrimEnd('\\') + "\\";
+        var roots = QuickRoots().ToList();
+        var all = roots.Where(r => !r.ExecOnly).Select(r => r.Dir).Concat(extraDirs).Select(Slash).ToArray();
+        var execOnly = roots.Where(r => r.ExecOnly).Select(r => r.Dir)
+            .Append(Environment.GetFolderPath(Environment.SpecialFolder.Windows)).Append(appRoot).Select(Slash).ToArray();
+        return f => ExecExtensions.Contains(Path.GetExtension(f))
+                    || all.Any(d => f.StartsWith(d, StringComparison.OrdinalIgnoreCase))
+                    || !execOnly.Any(d => f.StartsWith(d, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static IEnumerable<(string Dir, bool ExecOnly)> QuickRoots()
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         yield return (Path.GetTempPath(), false);

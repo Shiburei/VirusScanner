@@ -7,6 +7,9 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
     const int BatchSize = 500;
     static readonly TimeSpan BatchTimeout = TimeSpan.FromMinutes(30);
 
+    // Each run uses all cores already; batches overlap, so this keeps their number in check.
+    readonly SemaphoreSlim _runs = new(8);
+
     public string Name => "YARA";
 
     // Exact paths, not a name pattern: a pattern would let malware hide by using the same name.
@@ -40,6 +43,7 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
         var all = new List<Detection>();
         foreach (var batch in paths.Chunk(BatchSize))
         {
+            await _runs.WaitAsync(ct);
             var list = NewListFile();
             try
             {
@@ -54,7 +58,7 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
                     throw new InvalidOperationException("YARA çalışamadı: " + (r.StdErr.Trim() is { Length: > 0 } err ? err : $"çıkış kodu {r.ExitCode}"));
                 all.AddRange(ParseOutput(r.StdOut, null));
             }
-            finally { File.Delete(list); }
+            finally { _runs.Release(); File.Delete(list); }
         }
         return all;
     }

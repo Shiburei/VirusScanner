@@ -1,8 +1,12 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Navigation;
+using VirusScanner.Core;
 using VirusScanner.Core.Engines;
+using VirusScanner.Core.Reports;
+using VirusScanner.Core.Scanning;
 using VirusScanner.Core.SystemInfo;
 
 namespace VirusScanner.App.Pages;
@@ -17,10 +21,12 @@ public partial class DashboardPage : UserControl
     {
         InitializeComponent();
         Loaded += async (_, _) => await RefreshAsync();
+        ScanPage.Vm.PropertyChanged += async (_, e) => { if (e.PropertyName == nameof(ScanPage.Vm.IsRunning) && IsLoaded) await RefreshAsync(); };
         Services.UpdateStatusChanged += () => Dispatcher.InvokeAsync(async () =>
         {
             UpdateStatus.Text = UpdateStatusText();
             UpdateBtn.IsEnabled = !Services.Updating;
+            if (_status?.Action == PcAction.Update) StatusBtn.IsEnabled = !Services.Updating;
             if (!Services.Updating && IsLoaded) await RefreshAsync();
         });
     }
@@ -33,12 +39,51 @@ public partial class DashboardPage : UserControl
         RtDetail.Text = detail;
         RtOkText.Text = "Gerçek zamanlı koruma açık: " + detail;
 
-        var last = Services.Reports.List().FirstOrDefault();
-        LastScan.Text = last is null ? "Henüz tarama yapılmadı."
-            : $"{last.KindText} · {last.StartedAt.ToLocalTime():dd.MM.yyyy HH:mm} · {(last.ThreatCount == 0 ? "tehdit yok" : $"{last.ThreatCount} bulgu")}";
+        ShowStatus(await Task.Run(() =>
+        {
+            var exclusions = new Exclusions(Services.Paths);
+            // Some scanners report a registry key or no path at all; only a real file can be seen to be gone.
+            bool Handled(TargetResult f) => f.Sha256 != null && exclusions.IsExcludedHash(f.Sha256)
+                || Path.IsPathFullyQualified(f.Path) && (!File.Exists(f.Path) && !Directory.Exists(f.Path) || exclusions.IsExcludedPath(f.Path));
+            return ScanHistory.Evaluate(Services.Reports.LoadAll(), Services.Updates.State.ClamAv, Handled, DateTimeOffset.Now);
+        }));
 
         EngineGrid.ItemsSource = await Task.Run(Inventory);
         UpdateStatus.Text = UpdateStatusText();
+    }
+
+    PcStatus? _status;
+
+    static SystemScanPage ScanPage => MainWindow.Instance.Page<SystemScanPage>("system");
+
+    void ShowStatus(PcStatus s)
+    {
+        _status = s;
+        var running = ScanPage.Vm.IsRunning;
+        StatusTitle.Text = running ? "Tarama sürüyor" : s.Title;
+        StatusDetail.Text = running ? "İlerlemeyi Sistem Taraması sayfasında görebilirsin." : s.Detail;
+        StatusBadge.Background = running ? (Brush)FindResource("AccentFillColorDefaultBrush")
+            : (Brush)FindResource(s.Level switch { PcLevel.Ok => "CleanBrush", PcLevel.Attention => "SuspiciousBrush", _ => "MaliciousBrush" });
+        StatusIcon.Text = running ? "\uE895" : s.Level == PcLevel.Ok ? "\uE73E" : "\uE7BA"; // sync, check mark, warning
+        StatusBtn.Content = running ? "Taramayı göster" : s.Action switch
+        {
+            PcAction.ShowFindings => "Bulguları göster",
+            PcAction.Update => "İmzaları güncelle",
+            _ => "Şimdi tara",
+        };
+        StatusBtn.IsEnabled = running || s.Action != PcAction.Update || !Services.Updating;
+        StatusBtn.Visibility = Visibility.Visible;
+    }
+
+    void DoNext(object sender, RoutedEventArgs e)
+    {
+        if (_status is not { } s) return;
+        if (s.Action == PcAction.Update && !ScanPage.Vm.IsRunning) { Update(sender, e); return; }
+        var vm = ScanPage.Vm;
+        MainWindow.Instance.Navigate("system");
+        if (vm.IsRunning) return;
+        if (s.Action == PcAction.ShowFindings) vm.OpenSaved(s.ReportPath!);
+        else _ = vm.StartProfileAsync(s.Action == PcAction.FlashScan ? ScanKind.Flash : ScanKind.Quick);
     }
 
     static string FileInfoText(string path)

@@ -8,6 +8,7 @@ using VirusScanner.Core.Analysis;
 using VirusScanner.Core.Engines;
 using VirusScanner.Core.Persistence;
 using VirusScanner.Core.Remediation;
+using VirusScanner.Core.Reports;
 using VirusScanner.Core.Scanning;
 
 namespace VirusScanner.App.ViewModels;
@@ -20,17 +21,17 @@ public sealed partial class Selectable<T>(T item) : ObservableObject
     [ObservableProperty] string? _note;
 }
 
-public sealed partial class EngineChoice(string name, bool available, string hint) : ObservableObject
+public sealed partial class EngineChoice(string name, bool available, string hint, bool isChecked) : ObservableObject
 {
     public string Name { get; } = name;
     public bool Available { get; } = available;
     public string Hint { get; } = hint;
-    // KVRT waits for the user in its own window, so it is opt-in per scan.
-    [ObservableProperty] bool _isChecked = available && name != "KVRT";
+    [ObservableProperty] bool _isChecked = available && isChecked;
 }
 
 public sealed partial class SystemScanViewModel : ObservableObject
 {
+    [ObservableProperty] bool _flash;
     [ObservableProperty] bool _quick = true;
     [ObservableProperty] bool _full;
     [ObservableProperty] bool _custom;
@@ -57,6 +58,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
     public ObservableCollection<Selectable<PersistenceEntry>> Persistence { get; } = [];
     public ObservableCollection<EngineRun> EngineRuns { get; } = [];
     public ObservableCollection<string> Unreadable { get; } = [];
+    [ObservableProperty] string? _changesTitle;
+    [ObservableProperty] IReadOnlyList<string> _changes = [];
 
     PauseGate? _pause;
     CancellationTokenSource? _cts;
@@ -98,14 +101,18 @@ public sealed partial class SystemScanViewModel : ObservableObject
     static string Remaining(TimeSpan t) => t.TotalMinutes < 1 ? "1 dk'dan az"
         : t.TotalHours >= 1 ? $"~{(int)t.TotalHours} sa {t.Minutes} dk" : $"~{(int)Math.Ceiling(t.TotalMinutes)} dk";
 
+    // The outside scanners take minutes whatever the profile, so a Flash scan leaves them out unless the user ticks them.
+    partial void OnFlashChanged(bool value) => RefreshEngines();
+
     public void RefreshEngines()
     {
         var p = Services.Paths;
         Engines.Clear();
-        Engines.Add(new("ClamAV", EngineLocator.ClamAvDir() != null, "Her zaman önerilir"));
-        Engines.Add(new("YARA", EngineLocator.YaraExe() != null && File.Exists(EngineFactory.CompiledRulesPath(p)), "Kurallar Güncelle ile indirilir"));
+        Engines.Add(new("ClamAV", EngineLocator.ClamAvDir() != null, "Her zaman önerilir", true));
+        Engines.Add(new("YARA", EngineLocator.YaraExe() != null && File.Exists(EngineFactory.CompiledRulesPath(p)), "Kurallar Güncelle ile indirilir", true));
         foreach (var s in ExternalScanners.All)
-            Engines.Add(new(s.Name, s.IsAvailable(p), s.Name == "KVRT" ? "Kendi penceresinde çalışır, işlemleri sen onaylarsın" : "Sadece tespit modunda çalışır"));
+            Engines.Add(new(s.Name, s.IsAvailable(p), s.Name == "KVRT" ? "Kendi penceresinde çalışır, işlemleri sen onaylarsın" : "Sadece tespit modunda çalışır",
+                isChecked: !Flash && s.Name != "KVRT")); // KVRT waits for the user in its own window, so it is opt-in per scan
     }
 
     [RelayCommand]
@@ -122,23 +129,49 @@ public sealed partial class SystemScanViewModel : ObservableObject
         await StartAsync();
     }
 
+    /// <summary>For the dashboard button; does nothing while a scan runs.</summary>
+    public async Task StartProfileAsync(ScanKind kind)
+    {
+        if (IsRunning) return;
+        Full = Custom = false; Flash = kind == ScanKind.Flash; Quick = !Flash;
+        RefreshEngines();
+        await StartAsync();
+    }
+
+    /// <summary>Shows the findings of a saved report, so they can be quarantined without scanning again.</summary>
+    public void OpenSaved(string jsonPath)
+    {
+        if (IsRunning) return;
+        var r = Services.Reports.Load(jsonPath);
+        Clear();
+        Show(r);
+        ReportJsonPath = jsonPath;
+        Phase = "Kayıtlı tarama"; Counter = $"{ReportInfo.Text(r.Kind)} · {r.StartedAt.ToLocalTime():dd.MM.yyyy HH:mm}"; Status = "";
+    }
+
+    void Clear()
+    {
+        Results.Clear(); Persistence.Clear(); EngineRuns.Clear(); Unreadable.Clear(); Report = null;
+        ChangesTitle = null; Changes = [];
+    }
+
     [RelayCommand]
     async Task StartAsync()
     {
         if (IsRunning) return;
         if (Custom && !Directory.Exists(CustomPath) && !File.Exists(CustomPath)) { Status = "Önce taranacak klasörü seç."; return; }
-        var kind = Full ? ScanKind.Full : Custom ? ScanKind.Custom : ScanKind.Quick;
+        var kind = Flash ? ScanKind.Flash : Full ? ScanKind.Full : Custom ? ScanKind.Custom : ScanKind.Quick;
         var chosen = Engines.Where(e => e.Available && e.IsChecked).Select(e => e.Name).ToHashSet();
         if (chosen.Count == 0) { Status = "En az bir motor seç."; return; }
 
         IsRunning = true; IsPaused = false; Status = "";
-        Results.Clear(); Persistence.Clear(); EngineRuns.Clear(); Unreadable.Clear(); Report = null;
+        Clear();
         _pause = new PauseGate();
         _cts = new CancellationTokenSource();
         var p = Services.Paths;
         var scanner = new SystemScanner(p, new Exclusions(p),
             (req, ct) => EngineFactory.StartFileEnginesAsync(p, ct, req.Engines.Contains("ClamAV"), req.Engines.Contains("YARA"),
-                req.Kind == ScanKind.Quick ? TimeSpan.FromSeconds(30) : null),
+                req.Kind is ScanKind.Quick or ScanKind.Flash ? TimeSpan.FromSeconds(30) : null),
             ExternalScanners.All, Services.Vt() is { } vt ? new VirusScanner.Core.VirusTotal.CachedVt(vt, p) : null,
             () => new PersistenceCollector().Collect(), ProcessCollector.ImagesAndModules, PersistenceCollector.BrowserExtensionDirs);
         _last = null; _rateStart = null; _stepStart = DateTime.Now;
@@ -156,8 +189,10 @@ public sealed partial class SystemScanViewModel : ObservableObject
         try
         {
             var report = await Task.Run(() => scanner.RunAsync(new ScanRequest(kind, Custom ? CustomPath : null, chosen), progress, _pause, _cts.Token));
+            var changes = await Task.Run(() => ScanHistory.WhatChanged(Services.Reports.LoadAll(), report)); // before this report joins the others
             Show(report);
             ReportJsonPath = Services.Reports.Save(report);
+            if (changes is { } c) { ChangesTitle = c.Title; Changes = c.Lines; }
             Status = report.Cancelled ? "Tarama iptal edildi; o ana kadarki sonuçlar gösteriliyor." : $"Bitti: {report.Results.Count} bulgu.";
         }
         finally

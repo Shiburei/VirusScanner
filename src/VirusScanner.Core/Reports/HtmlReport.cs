@@ -35,7 +35,7 @@ public static class HtmlReport
         var title = r.Kind switch
         {
             ScanKind.File => "Dosya analizi", ScanKind.Network => "Ağ taraması", ScanKind.Quick => "Hızlı tarama",
-            ScanKind.Full => "Tam tarama", _ => "Özel tarama",
+            ScanKind.Full => "Tam tarama", ScanKind.Flash => "Şimşek tarama", _ => "Özel tarama",
         };
         sb.Append("<!doctype html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
           .Append($"<title>VirusScanner — {E(title)}</title><style>{Css}</style></head><body><main>");

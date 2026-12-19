@@ -5,9 +5,25 @@
         <StackPanel Margin="0,0,12,0">
             <TextBlock Text="Pano" Style="{StaticResource PageTitle}" />
 
+            <Border CornerRadius="8" BorderThickness="1" Padding="24,22" Margin="0,0,0,12"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <DockPanel>
+                    <Border x:Name="StatusBadge" DockPanel.Dock="Left" Width="56" Height="56" CornerRadius="28" Margin="0,0,20,0" VerticalAlignment="Top">
+                        <TextBlock x:Name="StatusIcon" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="26" Foreground="White"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel>
+                        <TextBlock x:Name="StatusTitle" Text="Durum kontrol ediliyor…" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="StatusDetail" Style="{StaticResource Muted}" Margin="0,4,0,0" />
+                        <Button x:Name="StatusBtn" Click="DoNext" Visibility="Collapsed" Style="{DynamicResource AccentButtonStyle}"
+                                Padding="28,10" FontSize="15" FontWeight="SemiBold" Margin="0,16,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <Border x:Name="RtBanner" CornerRadius="8" Padding="16,12" Background="{StaticResource MaliciousBrush}" Visibility="Collapsed" Margin="0,0,0,12">
                 <StackPanel>
-                    <TextBlock Text="Gerçek zamanlı koruma yok — bu program sadece istediğinde tarar." Foreground="White" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
+                    <TextBlock Text="Gerçek zamanlı koruma yok — bu program sadece istediğinde tarar." Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock x:Name="RtDetail" Foreground="White" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
@@ -15,10 +31,9 @@
                 <TextBlock x:Name="RtOkText" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" />
             </Border>
 
-            <TextBlock Text="Son tarama" Style="{StaticResource SectionTitle}" />
-            <TextBlock x:Name="LastScan" Style="{StaticResource Muted}" />
-
-            <DockPanel Margin="0,12,0,0">
+            <Expander Header="Ayrıntılar: motorlar ve güncellemeler">
+            <StackPanel Margin="4,8,4,4">
+            <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="UpdateBtn" Content="Güncelle" Click="Update" Padding="14,4" Margin="0,0,8,0" />
                     <Button Content="Tarayıcıları içe aktar…" Click="ImportScanners" Padding="14,4" />
@@ -43,6 +58,8 @@
                     </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
+            </StackPanel>
+            </Expander>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

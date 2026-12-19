@@ -11,12 +11,18 @@ Arka planda çalışmaz: servis, zamanlanmış görev veya gerçek zamanlı koru
 
 ## Özellikler
 
+### Pano
+Bütün kayıtlı taramalara bakarak durumu tek cümleyle söyler ve sıradaki işi tek düğmeyle başlatır: tara, imzaları güncelle ya da bulguları göster. Dar kapsamlı bir tarama, daha geniş bir taramanın bulgusunu gizlemez. Bir bulgu; dosya karantinaya alınınca, silinince, yanlış pozitif olarak işaretlenince ya da aynı veya daha geniş kapsamlı bir tarama onu bir daha bulmayınca kapanır.
+
 ### Sistem taraması
-- **Profiller:** Hızlı (süreçler, başlangıç öğeleri, Temp/AppData/İndirilenler), Tam (tüm sabit sürücüler) ve Özel (seçilen klasör).
+- **Profiller:** Şimşek (çalışan programlar, başlangıç öğeleri ve son Şimşek veya Tam taramadan beri değişen dosyalar), Hızlı (süreçler, başlangıç öğeleri, Temp/AppData/İndirilenler), Tam (tüm sabit sürücüler) ve Özel (seçilen klasör).
 - **Motorlar:** ClamAV, YARA (YARA-Forge kuralları), MSRT, AdwCleaner, HitmanPro ve KVRT. Hangilerinin çalışacağı her taramada seçilir.
 - **Başlangıç öğeleri:** Run anahtarları, servisler, zamanlanmış görevler, WMI ve Başlangıç klasörü listelenir; imzasızlar en üstte gösterilir.
+- **Ne değişti?** Tarama bitince bir önceki taramayla karşılaştırılır: yeni bulgular, yeni veya komutu değişmiş başlangıç öğeleri kısa cümlelerle gösterilir.
+- **Şimşek taramanın sınırı:** Değişmemiş eski dosyaları yeni imzalarla yeniden kontrol etmez. Pano bu yüzden 7 günde bir Hızlı tarama önerir. Karşılaştırılacak eski tarama yoksa Hızlı tarama olarak çalışır. Dış tarayıcılar bu profilde işaretli gelmez.
 - **Kontrol:** Tarama duraklatılabilir ve iptal edilebilir. 200 MB üstü dosyalar sadece hash ile kontrol edilir.
 - **Hız:** ClamAV'ın taradığı ve değişmemiş dosyalar 7 gün boyunca ona yeniden gönderilmez; YARA her taramada hepsine bakar. Hızlı taramada ClamAV dosya başına en fazla 30 saniye harcar (diğer profillerde 120). Sınıra takılan dosyalar temiz sayılmaz, "Taranamayanlar" listesinde gösterilir. Dış tarayıcılar ve VirusTotal sorguları aynı anda çalışır.
+- **Taranmayanlar:** Uygulamanın çalışan exe'si ve `rules\` klasöründeki YARA kural dosyaları atlanır, çünkü kuralların kendileriyle eşleşirler.
 - **Ek düğmeler:** ESET Online Scanner ve Housecall kendi pencerelerinde açılır.
 
 ### Dosya analizi

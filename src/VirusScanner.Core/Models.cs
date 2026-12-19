@@ -1,7 +1,8 @@
 namespace VirusScanner.Core;
 
 public enum Verdict { Clean, Suspicious, Malicious }
-public enum ScanKind { Quick, Full, Custom, File, Network }
+/// <summary>Flash: running programs, startup items and the files that changed since the last Flash or Full scan.</summary>
+public enum ScanKind { Quick, Full, Custom, File, Network, Flash }
 public enum EngineStatus { Ok, Skipped, Failed, TimedOut }
 public enum SignatureStatus { Valid, Unsigned, Invalid, Revoked }
 

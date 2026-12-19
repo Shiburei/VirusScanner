@@ -29,18 +29,31 @@ public sealed class SystemScanner(
     public const int VtLookupMax = 20;
     /// <summary>Small batches, several at once: one slow archive then holds up only its own batch, not the whole scan.</summary>
     internal int BatchSize { get; init; } = 100;
-    const int BatchesAtOnce = 8;
+    // As many as ClamAV has threads: with fewer, the batches that wait for one slow archive leave most of its threads idle.
+    static readonly int BatchesAtOnce = Math.Max(8, Environment.ProcessorCount);
     internal TimeProvider Time { get; init; } = TimeProvider.System;
+    internal IReadOnlyList<string>? FlashRoots { get; init; }
+    /// <summary>When the last Flash or Full scan started; the next Flash scan looks at what changed after it.</summary>
+    string BaselineFile => Path.Combine(p.Data, "flash-baseline.json");
 
     public async Task<ScanReport> RunAsync(ScanRequest req, IProgress<ScanProgress> progress, PauseGate pause, CancellationToken ct)
     {
         var started = DateTimeOffset.Now;
+        var engineRuns = new List<EngineRun>();
+        var scanStart = Time.GetUtcNow(); // before anything is listed, so a file that changes during the scan is seen by the next one
+        var baseline = JsonStore.Load<DateTimeOffset?>(BaselineFile, () => null);
+        var scanning = "Dosyalar taranıyor";
+        if (req.Kind == ScanKind.Flash && baseline is null)
+        {
+            scanning = "İlk Şimşek tarama, Hızlı tarama olarak yapılıyor"; // shown all along, because it takes much longer
+            req = req with { Kind = ScanKind.Quick };
+            engineRuns.Add(new("Şimşek tarama", EngineStatus.Skipped, [], null, "Karşılaştırılacak önceki tarama yok; bu kez Hızlı tarama yapıldı"));
+        }
         var detections = new ConcurrentBag<Detection>();
         var hashes = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hashOnly = new ConcurrentBag<string>();
         var unreadable = new ConcurrentBag<string>();
         var incomplete = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // path -> message
-        var engineRuns = new List<EngineRun>();
         long done = 0, queued = 0, skipped = 0, counted = 0;
         bool cancelled = false, countDone = false;
         var outside = systemScanners.Where(s => req.Engines.Contains(s.Name)).ToList();
@@ -75,16 +88,30 @@ public sealed class SystemScanner(
         try
         {
             Report("Başlangıçta çalışanlar ve süreçler toplanıyor");
-            persistence = await Task.Run(collectPersistence, ct);
-            processImages = await Task.Run(collectProcessImages, ct);
-
-            Report("Tarama motorları başlatılıyor");
-            await using (var set = await startFileEngines(req, ct))
+            var extraDirs = extraQuickDirs?.Invoke() ?? [];
+            // ClamAV needs several seconds to load its signatures, so it starts while the targets are collected.
+            var starting = Task.Run(() => startFileEngines(req, ct), CancellationToken.None);
+            IReadOnlyList<string> changed = [];
+            try
             {
+                await Task.WhenAll(
+                    Task.Run(() => persistence = collectPersistence(), ct),
+                    Task.Run(() => processImages = collectProcessImages(), ct),
+                    Task.Run(() => { if (req.Kind == ScanKind.Flash) changed = ChangedFiles.Since(baseline!.Value, FlashRoots ?? [.. ScanTargets.FixedDrives()], ScanTargets.FlashFilter(extraDirs, p.Root), ct); }, ct));
+                Report("Tarama motorları başlatılıyor");
+            }
+            catch
+            {
+                try { await (await starting).DisposeAsync(); } catch (Exception) { } // the first error is the one to report
+                throw;
+            }
+            await using (var set = await starting)
+            {
+                if (req.Kind == ScanKind.Flash)
+                    engineRuns.Add(new("Şimşek tarama", EngineStatus.Ok, [], null, $"{baseline!.Value.ToLocalTime():dd.MM.yyyy HH:mm} sonrasında değişen {changed.Count:N0} dosya"));
                 var clean = new CleanCache(p, Time);
                 foreach (var m in set.Missing) engineRuns.Add(new(m.Split(' ')[0], EngineStatus.Skipped, [], null, m));
-                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).ToList();
-                var extraDirs = extraQuickDirs?.Invoke() ?? [];
+                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).Concat(changed).ToList();
                 var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine);
 
                 // The scan queue holds at most 10,000 files, so it cannot tell the total; a separate pass only counts names.
@@ -125,7 +152,7 @@ public sealed class SystemScanner(
                     {
                         await pause.WaitAsync(pct);
                         if (YaraEngine.IsOwnListFile(f)) continue;
-                        if (exclusions.IsExcludedPath(f)) { Interlocked.Increment(ref skipped); continue; }
+                        if (IsOwnFile(f) || exclusions.IsExcludedPath(f)) { Interlocked.Increment(ref skipped); continue; }
                         try
                         {
                             long len;
@@ -159,10 +186,10 @@ public sealed class SystemScanner(
                     await Parallel.ForEachAsync(Batches(batch.Reader, BatchSize, ct), new ParallelOptions { MaxDegreeOfParallelism = BatchesAtOnce, CancellationToken = ct }, async (files, _) =>
                     {
                         await pause.WaitAsync(ct);
-                        Report("Dosyalar taranıyor", files[^1]);
-                        await ScanBatch(set.Engines, failedEngines, files, detections, unreadable, incomplete, hashes, clean, req.Kind == ScanKind.Quick, ct);
+                        Report(scanning, files[^1]);
+                        await ScanBatch(set.Engines, failedEngines, files, detections, unreadable, incomplete, hashes, clean, req.Kind is ScanKind.Quick or ScanKind.Flash, ct);
                         Interlocked.Add(ref done, files.Count);
-                        Report("Dosyalar taranıyor");
+                        Report(scanning);
                     });
                     await Task.WhenAll(hashers);
                     await hashersDone;
@@ -179,11 +206,21 @@ public sealed class SystemScanner(
                         ? new(e.Name, EngineStatus.Failed, detections.Where(d => d.Engine == e.Name).ToList(), null, err)
                         : new(e.Name, EngineStatus.Ok, detections.Where(d => d.Engine == e.Name).ToList(), null,
                             e.RemembersClean && clean.Hits > 0 ? $"{clean.Hits:N0} dosya son {CleanCache.MaxAge.Days} günde tarandığı için yeniden taranmadı" : null));
+                // A Quick scan leaves most folders out, so it only sets the first baseline. Nothing moves it unless both engines saw every file.
+                if ((req.Kind is ScanKind.Full or ScanKind.Flash || req.Kind == ScanKind.Quick && baseline is null)
+                    && req.Engines.Contains("ClamAV") && req.Engines.Contains("YARA") && set.Missing.Count == 0 && failedEngines.IsEmpty)
+                {
+                    try { JsonStore.Save(BaselineFile, scanStart); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the next Flash scan only looks further back
+                }
             }
-            foreach (var (path, hit) in mismatches) heuristicTargets[path] = ([hit], null);
+            // A valid signature lowers the score here too: updaters keep signed programs as "steam.exe.old".
+            foreach (var (path, hit, sig) in await Task.Run(() => mismatches.AsParallel().WithCancellation(ct)
+                         .Select(m => (m.Key, m.Value, SignatureChecker.Check(m.Key, onlineRevocation: false))).ToList(), ct))
+                heuristicTargets[path] = ([hit], sig);
 
             Report("Başlangıç öğeleri ve süreçler inceleniyor");
-            foreach (var (path, hits, sig) in await Task.Run(() => AutostartHeuristics(persistence, processImages), ct))
+            foreach (var (path, hits, sig) in await Task.Run(() => AutostartHeuristics(persistence, processImages, ct), ct))
                 heuristicTargets[path] = (heuristicTargets.TryGetValue(path, out var prev) ? [.. prev.Hits.Where(h => hits.All(x => x.Code != h.Code)), .. hits] : hits, sig);
 
             step = steps;
@@ -239,17 +276,23 @@ public sealed class SystemScanner(
             engineRuns.Add(vtError is null
                 ? new("VirusTotal", EngineStatus.Ok, [], null, $"{vtResults.Count} dosya soruldu")
                 : new("VirusTotal", EngineStatus.Failed, [], null, $"kullanılamadı: {vtError}"));
-        foreach (var big in hashOnly.Where(h => !vtResults.ContainsKey(h)))
-            unreadable.Add($"{big}: 200 MB üstü; sadece hash alındı, VirusTotal ile kontrol edilemedi");
+        var unchecked200 = hashOnly.Where(h => !vtResults.ContainsKey(h)).Select(big => $"{big}: 200 MB üstü; sadece hash alındı, VirusTotal ile kontrol edilemedi");
 
         var nonClean = results.Where(r => r.Verdict != Verdict.Clean).OrderByDescending(r => r.Verdict).ToList();
         var scanned = (int)Interlocked.Read(ref done);
         Report(cancelled ? "İptal edildi" : "Bitti");
         return new ScanReport(Guid.NewGuid(), req.Kind, started, DateTimeOffset.Now, nonClean, engineRuns, persistence, [],
-            unreadable.Concat(incomplete.Values).OrderBy(x => x).ToList(),
+            unreadable.Concat(unchecked200).Concat(incomplete.Values).OrderBy(x => x).ToList(),
             new ScanStats(scanned, (int)Interlocked.Read(ref skipped), Math.Max(0, scanned - nonClean.Select(r => r.Path).Concat(incomplete.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Count(hashes.ContainsKey))),
             Cancelled: cancelled);
     }
+
+    /// <summary>
+    /// The running exe and the YARA rules always match YARA rules, because they contain the patterns. Only rule file types are skipped
+    /// in the rules folder, so a program hidden there is still scanned.
+    /// </summary>
+    bool IsOwnFile(string f) => f.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
+        || f.StartsWith(p.Rules + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(f).ToLowerInvariant() is ".yar" or ".yara" or ".yarc";
 
     static async IAsyncEnumerable<List<string>> Batches(ChannelReader<string> files, int size, [EnumeratorCancellation] CancellationToken ct)
     {
@@ -313,12 +356,12 @@ public sealed class SystemScanner(
     }
 
     static List<(string Path, IReadOnlyList<HeuristicHit> Hits, SignatureInfo? Sig)> AutostartHeuristics(
-        IReadOnlyList<PersistenceEntry> persistence, IReadOnlyList<string> processImages)
+        IReadOnlyList<PersistenceEntry> persistence, IReadOnlyList<string> processImages, CancellationToken ct)
     {
-        var res = new List<(string, IReadOnlyList<HeuristicHit>, SignatureInfo?)>();
         var paths = persistence.Select(x => x.ImagePath).OfType<string>().Concat(processImages)
-            .Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists);
-        foreach (var path in paths)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists).ToList();
+        // About a thousand programs and DLLs are loaded at any time; hashing and checking them one by one took half a minute.
+        return paths.AsParallel().AsOrdered().WithCancellation(ct).Select(path =>
         {
             try
             {
@@ -330,10 +373,9 @@ public sealed class SystemScanner(
                 var auto = persistence.Where(x => string.Equals(x.ImagePath, path, StringComparison.OrdinalIgnoreCase))
                     .Select(x => Heuristics.ForAutostart(x with { Signature = sig })).OfType<HeuristicHit>().FirstOrDefault();
                 if (auto != null) hits.Add(auto);
-                if (hits.Count > 0) res.Add((path, hits, sig));
+                return (Path: path, Hits: (IReadOnlyList<HeuristicHit>)hits, Sig: sig);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
-        return res;
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (path, [], null); }
+        }).Where(x => x.Hits.Count > 0).ToList();
     }
 }
