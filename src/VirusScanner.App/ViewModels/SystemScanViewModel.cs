@@ -18,6 +18,7 @@ public sealed partial class Selectable<T>(T item) : ObservableObject
 {
     public T Item { get; } = item;
     [ObservableProperty] bool _isSelected;
+    [ObservableProperty] bool _isExpanded; // all reasons shown, not only the first
     [ObservableProperty] string? _note;
 }
 
