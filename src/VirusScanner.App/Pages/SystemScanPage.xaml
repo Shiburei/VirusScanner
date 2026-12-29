@@ -88,10 +88,11 @@
                 </ColumnDefinition>
             </Grid.ColumnDefinitions>
             <StackPanel>
-            <WrapPanel>
-                <Button Content="Taramayı başlat" Style="{DynamicResource AccentButtonStyle}" Command="{Binding StartCommand}" Padding="16,6" Margin="0,0,8,0" FontWeight="SemiBold"
+            <!-- 14 above every button keeps wrapped rows as far apart as the row above; the negative margin takes it back for the first row -->
+            <WrapPanel Margin="0,-14,0,0">
+                <Button Content="Taramayı başlat" Style="{DynamicResource AccentButtonStyle}" Command="{Binding StartCommand}" Padding="16,6" Margin="0,14,8,0" FontWeight="SemiBold"
                         IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}" />
-                <Button Command="{Binding PauseResumeCommand}" Padding="16,6" Margin="0,0,8,0" IsEnabled="{Binding IsRunning}">
+                <Button Command="{Binding PauseResumeCommand}" Padding="16,6" Margin="0,14,8,0" IsEnabled="{Binding IsRunning}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Content" Value="Duraklat" />
@@ -101,8 +102,8 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Content="İptal" Command="{Binding CancelCommand}" Padding="16,6" Margin="0,0,8,0" IsEnabled="{Binding IsRunning}" />
-                <Button Content="{Binding RescanText}" Command="{Binding RescanCommand}" Padding="16,6" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}"
+                <Button Content="İptal" Command="{Binding CancelCommand}" Padding="16,6" Margin="0,14,8,0" IsEnabled="{Binding IsRunning}" />
+                <Button Content="{Binding RescanText}" Command="{Binding RescanCommand}" Padding="16,6" Margin="0,14,0,0" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}"
                         Visibility="{Binding RescanText, Converter={StaticResource NullToCollapsed}}"
                         ToolTip="ClamAV'ın süre sınırına takılan dosyaları daha uzun süreyle yeniden tarar. Çok dosyada yarım saatten uzun sürebilir; istediğin an durdurabilirsin." />
             </WrapPanel>
