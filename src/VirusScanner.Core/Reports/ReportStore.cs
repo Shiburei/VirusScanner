@@ -43,7 +43,9 @@ public sealed class ReportStore(AppPaths p)
         var parts = new List<string>();
         if (r.Cancelled) parts.Add("İptal edildi");
         if (ScanHistory.UnfinishedEngines(r) is { Count: > 0 } missing) parts.Add($"{string.Join(", ", missing)} eksik");
-        return parts.Count == 0 ? "Tamamlandı" : string.Join(" · ", parts);
+        if (parts.Count == 0) parts.Add("Tamamlandı");
+        if (Scanning.Rescan.CountUnfinished(r) is > 0 and var n) parts.Add($"{n:N0} dosya yarım tarandı");
+        return string.Join(" · ", parts);
     }
 
     /// <summary>All readable reports, newest first.</summary>

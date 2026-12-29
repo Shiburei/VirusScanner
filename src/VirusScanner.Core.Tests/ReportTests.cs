@@ -109,8 +109,9 @@ public class ReportTests
         store.Save(Report(DateTimeOffset.Now));
         store.Save(Report(DateTimeOffset.Now.AddHours(-1)) with { EngineRuns = [clam] });
         store.Save(Report(DateTimeOffset.Now.AddHours(-2)) with { EngineRuns = [clam], Cancelled = true });
+        store.Save(Report(DateTimeOffset.Now.AddHours(-3)) with { Unreadable = [@"C:\a.jar: ClamAV tam tarayamadı, 30 saniyelik süre sınırı doldu", @"C:\b.txt: erişim engellendi"] });
         var list = store.List();
-        Assert.Equal(["Tamamlandı", "ClamAV eksik", "İptal edildi · ClamAV eksik"], list.Select(x => x.State));
+        Assert.Equal(["Tamamlandı", "ClamAV eksik", "İptal edildi · ClamAV eksik", "Tamamlandı · 1 dosya yarım tarandı"], list.Select(x => x.State));
         Assert.Equal((TimeSpan.FromMinutes(5), 10), (list[0].Duration, list[0].FilesScanned));
     }
 }

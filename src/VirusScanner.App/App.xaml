@@ -42,6 +42,13 @@
                 <Setter Property="Opacity" Value="0.7" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <!-- Stands where a table would be while there is nothing to list -->
+            <Style x:Key="EmptyNote" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="24,72,24,0" />
+            </Style>
             <Style x:Key="Mono" TargetType="TextBox">
                 <Setter Property="FontFamily" Value="Consolas" />
                 <Setter Property="IsReadOnly" Value="True" />

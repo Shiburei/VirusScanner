@@ -15,6 +15,12 @@ public partial class HistoryPage : UserControl
         Loaded += (_, _) => Grid.ItemsSource = Services.Reports.List();
     }
 
+    void SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        OpenBtn.IsEnabled = HtmlBtn.IsEnabled = Grid.SelectedItems.Count == 1;
+        CompareBtn.IsEnabled = Grid.SelectedItems.Count == 2;
+    }
+
     void Open(object sender, RoutedEventArgs e)
     {
         if (Grid.SelectedItem is not ReportInfo r) { Status.Text = "Önce bir rapor seç."; return; }

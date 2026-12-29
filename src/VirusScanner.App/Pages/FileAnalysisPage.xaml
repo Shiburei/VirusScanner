@@ -14,7 +14,7 @@
                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="Dosyayı bu pencereye sürükleyip bırak" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                    <Button Content="Dosya seç…" Command="{Binding BrowseCommand}" Margin="0,10,0,0" Padding="16,6" HorizontalAlignment="Center"
+                    <Button Content="Dosya seç…" Style="{DynamicResource AccentButtonStyle}" Command="{Binding BrowseCommand}" Margin="0,10,0,0" Padding="16,6" HorizontalAlignment="Center"
                             IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
                 </StackPanel>
             </Border>
