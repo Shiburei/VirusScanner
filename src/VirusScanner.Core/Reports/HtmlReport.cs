@@ -49,6 +49,7 @@ public static class HtmlReport
         var threats = r.Results.Where(x => x.Verdict != Verdict.Clean).OrderByDescending(x => x.Verdict).ToList();
         if (r.Kind != ScanKind.File)
         {
+            if (ScanHistory.Unfinished(r) is { } warning) sb.Append($"<div class=\"card warn\">{E(warning)}</div>");
             sb.Append($"<h2>Tehditler ({threats.Count})</h2>");
             if (threats.Count == 0) sb.Append("<div class=\"card ok\">Tehdit bulunmadı.</div>");
             else ResultsTable(sb, threats);

@@ -137,6 +137,58 @@ public class SystemScannerReviewFixTests
         Assert.Equal(Verdict.Suspicious, r.Verdict);
         Assert.Contains(r.Heuristics, h => h.Code == "EXT_MISMATCH");
     }
+
+    [Fact]
+    public async Task ProgramWithAnUnusualExtension_AloneIsNotSuspicious()
+    {
+        using var t = TestUtil.TempDir();
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllBytes(Path.Combine(root, "plugin.asi"), [(byte)'M', (byte)'Z', 0, 0, 1, 2, 3]);
+        var report = await Scanner(new AppPaths(t.File("app")), [new FakeEngine()]).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Empty(report.Results);
+    }
+
+    [Fact]
+    public async Task ClamdTempFolder_IsNotScanned()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var tmp = Directory.CreateDirectory(Path.Combine(ClamAvEngine.TempRoot(p), "x")).FullName;
+        File.WriteAllText(Path.Combine(tmp, "bad.tmp"), "x");
+        var engine = new FakeEngine();
+        await Scanner(p, [engine]).RunAsync(Custom(p.Data), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.DoesNotContain(engine.Seen, f => f.StartsWith(tmp));
+    }
+
+    sealed class Outside(string target) : ISystemScanner
+    {
+        public string Name => "AdwCleaner";
+        public bool IsAvailable(AppPaths p) => true;
+        public Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct) =>
+            Task.FromResult(new EngineRun(Name, EngineStatus.Ok, [new(Name, target, "PUP.X", true), new(Name, @"HKLM\Software\X", "PUP.Y", true)], null, null));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("hash")]
+    [InlineData("path")]
+    public async Task ExcludedFile_IsNotReported_ByTheAutostartCheckOrAnOutsideScanner(string? how)
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        var file = Path.Combine(root, "tool.exe"); // unsigned and started from Temp: suspicious without any engine
+        File.WriteAllText(file, "x");
+        var ex = new Exclusions(p);
+        if (how == "hash") ex.AddHash(Analysis.FileFacts.Sha256Of(file));
+        if (how == "path") ex.AddPath(file);
+        var entry = new PersistenceEntry(PersistenceKind.RunKey, "r", "tool", file, file, null);
+        async Task<List<string>> Found(params ISystemScanner[] outside) =>
+            (await new SystemScanner(p, ex, (_, _) => Task.FromResult(new FileEngineSet([new FakeEngine()], [])), outside, null, () => [entry], () => [file])
+                .RunAsync(new(ScanKind.Custom, root, new HashSet<string> { "AdwCleaner" }), NoProgress, new PauseGate(), CancellationToken.None)).Results.Select(r => r.Path).Order().ToList();
+        Assert.Equal(how is null ? [file] : [], await Found());
+        Assert.Equal(how is null ? [file, @"HKLM\Software\X"] : [@"HKLM\Software\X"], await Found(new Outside(file)));
+    }
 }
 
 public class ExclusionsTests

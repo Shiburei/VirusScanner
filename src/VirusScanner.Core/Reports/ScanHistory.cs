@@ -17,6 +17,15 @@ public static class ScanHistory
     static bool IsComplete(ScanReport r) => !r.Cancelled
         && r.EngineRuns.Any(e => e is { Engine: "ClamAV", Status: EngineStatus.Ok }) && r.EngineRuns.Any(e => e is { Engine: "YARA", Status: EngineStatus.Ok });
 
+    /// <summary>A warning when a file engine did not see every file, so "no findings" must not be read as "clean"; null when all is well.</summary>
+    public static string? Unfinished(ScanReport r)
+    {
+        // VirusTotal is left out: without it nothing is missed, only less is confirmed.
+        var names = r.EngineRuns.Where(e => e.Engine is "ClamAV" or "YARA" && e.Status != EngineStatus.Ok
+            || e.Engine != "VirusTotal" && e.Status is EngineStatus.Failed or EngineStatus.TimedOut).Select(e => e.Engine).Distinct().ToList();
+        return names.Count == 0 ? null : $"{string.Join(", ", names)} taramayı tamamlayamadı; bazı dosyalar eksik kontrol edildi. Bu sonuca güvenme, taramayı tekrarla.";
+    }
+
     /// <summary>Findings no later scan of the same or wider reach has checked again, newest first.</summary>
     static IEnumerable<(string ReportPath, TargetResult Finding)> Findings(IEnumerable<(string Path, ScanReport Report)> newestFirst)
     {

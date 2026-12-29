@@ -17,6 +17,11 @@ public sealed record FileFacts(string Path, long Size, string Md5, string Sha1, 
         { ".exe", ".dll", ".sys", ".scr", ".com", ".cpl", ".ocx", ".drv", ".efi", ".mui", ".ax",
           ".node", ".pyd", ".winmd" }; // native modules of Node.js / Python and WinRT metadata are PE files by design
 
+    // An exe with one of these is dressed up as something harmless to open; with any other extension it is mostly a plugin or a data file.
+    static readonly HashSet<string> HarmlessExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".rtf", ".odt", ".ods", ".odp", ".txt", ".csv", ".log", ".htm", ".html", ".xml", ".json",
+          ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg", ".ico", ".mp3", ".mp4", ".avi", ".mkv", ".mov", ".wav", ".flac", ".zip", ".rar", ".7z" };
+
     static readonly Regex DoubleExt = new(@"\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|mp[34]|zip)\.(exe|scr|com|bat|cmd|js|jse|vbs|vbe|hta|ps1|lnk)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex UrlRx = new(@"https?://[^\s""'<>]{4,200}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -110,11 +115,19 @@ public sealed record FileFacts(string Path, long Size, string Md5, string Sha1, 
     {
         var name = System.IO.Path.GetFileName(path);
         if (name.Contains('‮')) return (true, "dosya adında sağdan-sola (RLO) karakteri var");
-        if (DoubleExt.IsMatch(name)) return (true, $"çift uzantı: {name}");
         var ext = System.IO.Path.GetExtension(name);
+        // Windows cannot open a ".lnk" that is not a shortcut inside; game mods ship thousands of text files named "image.png.lnk".
+        if (DoubleExt.IsMatch(name) && (type == "lnk" || !ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase))) return (true, $"çift uzantı: {name}");
         if (type == "pe" && !PeExtensions.Contains(ext))
             return (true, $"içerik çalıştırılabilir (exe) ama uzantı {(ext.Length > 0 ? ext.TrimStart('.') : "yok")}");
         return (false, null);
+    }
+
+    /// <summary>Whether the name itself tries to fool the user, as opposed to a program that only has an unusual extension.</summary>
+    public static bool IsDisguised(string path)
+    {
+        var name = System.IO.Path.GetFileName(path);
+        return name.Contains('‮') || DoubleExt.IsMatch(name) || HarmlessExtensions.Contains(System.IO.Path.GetExtension(name));
     }
 
     static void ExtractStrings(byte[] buf, List<string> urls, List<string> ips, List<string> regs)

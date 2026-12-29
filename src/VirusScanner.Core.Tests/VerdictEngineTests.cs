@@ -69,4 +69,25 @@ public class VerdictEngineTests
         Assert.Equal(Verdict.Clean, v);
         Assert.Equal(["Hiçbir motor veya sezgisel kontrol tehdit bulmadı"], r);
     }
+
+    static VtResult VtSeen(int undetected, int mal = 0, int sus = 0) =>
+        new(VtStatus.Found, mal, sus, 74, Enumerable.Range(0, undetected).Select(i => new VtEngineResult($"E{i}", "undetected", null)).ToList(), null, null);
+
+    [Fact]
+    public void Vt_ManyEnginesFoundNothing_OutweighsRulesAndHeuristics()
+    {
+        var (v, r) = VerdictEngine.Evaluate([Yara("CAPE_Hijackloaderstub")], VtSeen(74), [H(3, "x")], Unsigned);
+        Assert.Equal(Verdict.Clean, v);
+        Assert.Contains(r, x => x.Contains("CAPE_Hijackloaderstub")); // the reasons stay visible
+        Assert.Contains(r, x => x.Contains("0/74"));
+    }
+
+    [Fact]
+    public void Vt_NeverOutweighsAnEngine_NorCountsWhenFewLookedOrOneIsUnsure()
+    {
+        Assert.Equal(Verdict.Malicious, VerdictEngine.Evaluate([Clam("Win.X")], VtSeen(74), [], null).Verdict);
+        Assert.Equal(Verdict.Suspicious, VerdictEngine.Evaluate([Yara("R")], VtSeen(49), [], null).Verdict);
+        Assert.Equal(Verdict.Suspicious, VerdictEngine.Evaluate([Yara("R")], VtSeen(73, sus: 1), [], null).Verdict);
+        Assert.Equal(Verdict.Suspicious, VerdictEngine.Evaluate([Yara("R")], VtSeen(73, mal: 1), [], null).Verdict);
+    }
 }

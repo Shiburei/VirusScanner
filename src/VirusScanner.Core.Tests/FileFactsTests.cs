@@ -47,6 +47,13 @@ public class FileFactsTests
         Assert.False(FileFacts.ExtensionCheck(name, "pe").Mismatch);
 
     [Fact]
+    public void DoubleExtensionLnk_CountsOnlyWhenItIsAShortcut()
+    {
+        Assert.True(FileFacts.ExtensionCheck("fatura.pdf.lnk", "lnk").Mismatch);
+        Assert.False(FileFacts.ExtensionCheck("mapimage.png.lnk", "unknown").Mismatch); // a text file from a game mod
+    }
+
+    [Fact]
     public void RealExe_NoMismatch()
     {
         var f = FileFacts.Compute(@"C:\Windows\System32\cmd.exe");

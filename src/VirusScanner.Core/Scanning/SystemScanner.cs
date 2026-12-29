@@ -56,6 +56,9 @@ public sealed class SystemScanner(
         var hashOnly = new ConcurrentBag<string>();
         var unreadable = new ConcurrentBag<string>();
         var incomplete = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // path -> message
+        var excludedByHash = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        // The outside scanners and the autostart check do not go through the file queue, so their findings are filtered here. Targets can also be registry keys.
+        bool IsExcluded(string t) => excludedByHash.ContainsKey(t) || Path.IsPathFullyQualified(t) && exclusions.IsExcludedPath(t);
         long done = 0, queued = 0, skipped = 0, counted = 0;
         bool cancelled = false, countDone = false;
         var outside = systemScanners.Where(s => req.Engines.Contains(s.Name)).ToList();
@@ -76,7 +79,7 @@ public sealed class SystemScanner(
         List<TargetResult> Evaluate()
         {
             var byTarget = detections.GroupBy(d => d.Target, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => (IReadOnlyList<Detection>)g.ToList(), StringComparer.OrdinalIgnoreCase);
-            return byTarget.Keys.Concat(heuristicTargets.Keys).Concat(hashOnly).Distinct(StringComparer.OrdinalIgnoreCase).Select(t =>
+            return byTarget.Keys.Concat(heuristicTargets.Keys).Concat(hashOnly).Distinct(StringComparer.OrdinalIgnoreCase).Where(t => !IsExcluded(t)).Select(t =>
             {
                 var d = byTarget.GetValueOrDefault(t) ?? [];
                 var (hits, sig) = heuristicTargets.TryGetValue(t, out var h) ? h : ([], null);
@@ -169,11 +172,11 @@ public sealed class SystemScanner(
                                 fs.Position = 0;
                                 sha = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs, pct)).ToLowerInvariant();
                             }
-                            if (exclusions.IsExcludedHash(sha)) { Interlocked.Increment(ref skipped); continue; }
+                            if (exclusions.IsExcludedHash(sha)) { excludedByHash[f] = 0; Interlocked.Increment(ref skipped); continue; }
                             hashes[f] = sha;
                             // Cheap checks on every file: an exe disguised as a document is suspicious on its own (spec S21).
                             var (mismatch, why) = FileFacts.ExtensionCheck(f, FileFacts.DetectType(head.AsSpan(0, n)));
-                            if (mismatch) mismatches[f] = new HeuristicHit("EXT_MISMATCH", 3, "uzantı uyuşmazlığı: " + why);
+                            if (mismatch) mismatches[f] = Heuristics.ExtensionHit(f, why);
                             if (len > HashOnlyAbove) { hashOnly.Add(f); Interlocked.Increment(ref done); continue; }
                             await batch.Writer.WriteAsync(f, pct);
                         }
@@ -219,9 +222,12 @@ public sealed class SystemScanner(
                 }
             }
             // A valid signature lowers the score here too: updaters keep signed programs as "steam.exe.old".
-            foreach (var (path, hit, sig) in await Task.Run(() => mismatches.AsParallel().WithCancellation(ct)
-                         .Select(m => (m.Key, m.Value, SignatureChecker.Check(m.Key, onlineRevocation: false))).ToList(), ct))
-                heuristicTargets[path] = ([hit], sig);
+            foreach (var (path, hits, sig) in await Task.Run(() => mismatches.AsParallel().WithCancellation(ct).Select(m =>
+                     {
+                         try { var x = Inspect(m.Key, SignatureChecker.Check(m.Key, onlineRevocation: false)); return (m.Key, x.Hits, x.Sig); }
+                         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (m.Key, [m.Value], (SignatureInfo?)null); }
+                     }).ToList(), ct))
+                heuristicTargets[path] = (hits, sig);
 
             Report("Başlangıç öğeleri ve süreçler inceleniyor");
             foreach (var (path, hits, sig) in await Task.Run(() => AutostartHeuristics(persistence, processImages, ct), ct))
@@ -284,7 +290,8 @@ public sealed class SystemScanner(
             engineRuns.Add(vtDeclined.Count > 0
                 ? new("VirusTotal", EngineStatus.Skipped, [], null, $"sen istemediğin için {vtDeclined.Count} dosya sorulmadı")
                 : vtError is null
-                ? new("VirusTotal", EngineStatus.Ok, [], null, $"{vtResults.Count} dosya soruldu")
+                ? new("VirusTotal", EngineStatus.Ok, [], null, $"{vtResults.Count} dosya soruldu"
+                    + (results.Count(r => r.Verdict == Verdict.Clean && r.Vt != null && r.Reasons.Count > 1) is > 0 and var cleared ? $", {cleared} şüpheli dosya temiz çıktı" : ""))
                 : new("VirusTotal", EngineStatus.Failed, [], null, $"kullanılamadı: {vtError}"));
         var unchecked200 = hashOnly.Where(h => !vtResults.ContainsKey(h)).Select(big => $"{big}: 200 MB üstü; sadece hash alındı, VirusTotal ile kontrol edilemedi");
 
@@ -299,9 +306,10 @@ public sealed class SystemScanner(
 
     /// <summary>
     /// The running exe and the YARA rules always match YARA rules, because they contain the patterns. Only rule file types are skipped
-    /// in the rules folder, so a program hidden there is still scanned.
+    /// in the rules folder, so a program hidden there is still scanned. clamd's temp folder holds copies of the files being scanned.
     /// </summary>
     bool IsOwnFile(string f) => f.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
+        || f.StartsWith(ClamAvEngine.TempRoot(p) + "\\", StringComparison.OrdinalIgnoreCase)
         || f.StartsWith(p.Rules + "\\", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(f).ToLowerInvariant() is ".yar" or ".yara" or ".yarc";
 
     static async IAsyncEnumerable<List<string>> Batches(ChannelReader<string> files, int size, [EnumeratorCancellation] CancellationToken ct)
@@ -365,7 +373,15 @@ public sealed class SystemScanner(
         }
     }
 
-    static List<(string Path, IReadOnlyList<HeuristicHit> Hits, SignatureInfo? Sig)> AutostartHeuristics(
+    static (List<HeuristicHit> Hits, SignatureInfo? Sig, string Sha256) Inspect(string path, SignatureInfo? knownSig)
+    {
+        var facts = FileFacts.Compute(path, extractStrings: false);
+        var sig = knownSig ?? (facts.DetectedType == "pe" ? SignatureChecker.Check(path) : null);
+        var pe = facts.DetectedType == "pe" ? PeAnalyzer.Analyze(path) : null;
+        return (Heuristics.ForFile(facts, pe, sig, null).ToList(), sig, facts.Sha256);
+    }
+
+    List<(string Path, IReadOnlyList<HeuristicHit> Hits, SignatureInfo? Sig)> AutostartHeuristics(
         IReadOnlyList<PersistenceEntry> persistence, IReadOnlyList<string> processImages, CancellationToken ct)
     {
         var paths = persistence.Select(x => x.ImagePath).OfType<string>().Concat(processImages)
@@ -375,11 +391,8 @@ public sealed class SystemScanner(
         {
             try
             {
-                var facts = FileFacts.Compute(path, extractStrings: false);
-                var sig = persistence.FirstOrDefault(x => string.Equals(x.ImagePath, path, StringComparison.OrdinalIgnoreCase))?.Signature
-                          ?? (facts.DetectedType == "pe" ? SignatureChecker.Check(path) : null);
-                var pe = facts.DetectedType == "pe" ? PeAnalyzer.Analyze(path) : null;
-                var hits = Heuristics.ForFile(facts, pe, sig, null).ToList();
+                var (hits, sig, sha) = Inspect(path, persistence.FirstOrDefault(x => string.Equals(x.ImagePath, path, StringComparison.OrdinalIgnoreCase))?.Signature);
+                if (exclusions.IsExcludedHash(sha)) return (path, [], null);
                 var auto = persistence.Where(x => string.Equals(x.ImagePath, path, StringComparison.OrdinalIgnoreCase))
                     .Select(x => Heuristics.ForAutostart(x with { Signature = sig })).OfType<HeuristicHit>().FirstOrDefault();
                 if (auto != null) hits.Add(auto);

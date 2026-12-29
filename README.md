@@ -48,7 +48,7 @@ Bütün kayıtlı taramalara bakarak durumu tek cümleyle söyler ve sıradaki i
 | **Şüpheli** | VirusTotal'da 1–4 motor; bir YARA eşleşmesi; ya da sezgisel puan ≥ 3 |
 | **Temiz** | Hiçbiri |
 
-Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli API'ler, uzantı uyuşmazlığı, Temp/AppData'dan başlangıçta çalışan imzasız exe, Office makrosu, PDF içinde aktif içerik ve şifreli arşiv. Geçerli bir imza puanı düşürür ama dosya yine taranır. Rapor her kararın gerekçesini yazar.
+Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli API'ler, uzantı uyuşmazlığı, Temp/AppData'dan başlangıçta çalışan imzasız exe, Office makrosu, PDF içinde aktif içerik ve şifreli arşiv. Uzantı uyuşmazlığı tek başına yalnızca dosya zararsız bir belge gibi gösterilmişse yeter (`fatura.pdf` içinde exe); `.asi` veya `.tmp` gibi uzantılarda başka işaret de gerekir. Geçerli bir imza puanı düşürür ama dosya yine taranır. VirusTotal'da en az 50 motor dosyaya bakıp hiçbiri bir şey bulmadıysa, YARA eşleşmesi ve sezgisel puan dosyayı şüpheli yapmaz. Rapor her kararın gerekçesini yazar.
 
 ### Tehdit bulununca
 - **Otomatik silme yok:** Hiçbir şey kendiliğinden silinmez. Dış tarayıcılar sadece tespit modunda çalışır.

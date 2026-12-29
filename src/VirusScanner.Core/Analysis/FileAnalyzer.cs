@@ -19,9 +19,10 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
         var tempDir = Path.Combine(Path.GetTempPath(), "vs-inner-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var inner = ContainerInspector.IsZipLike(facts.DetectedType) && container is { Entries.Count: > 0 }
-                ? ContainerInspector.ExtractForScan(path, tempDir) : [];
+            var (inner, skippedEntries) = ContainerInspector.IsZipLike(facts.DetectedType) && container is { Entries.Count: > 0 }
+                ? ContainerInspector.ExtractForScan(path, tempDir) : ([], []);
 
+            var skipped = skippedEntries.ToList();
             var runs = new List<EngineRun>();
             var allDetections = new List<Detection>();
             foreach (var e in engines)
@@ -29,7 +30,7 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
                 try
                 {
                     string? note = null;
-                    var d = await e.ScanFilesAsync([path, .. inner], ct, i => note = "tam taranamadı: " + i.Reason);
+                    var d = await e.ScanFilesAsync([path, .. inner.Select(x => x.Path)], ct, i => note = "tam taranamadı: " + i.Reason);
                     allDetections.AddRange(d);
                     runs.Add(new(e.Name, EngineStatus.Ok, d.Where(x => Same(x.Target, path)).ToList(), null, note));
                 }
@@ -39,7 +40,22 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
                 }
             }
 
-            var innerResults = inner.Select(f => InnerResult(path, f, allDetections.Where(d => Same(d.Target, f)).ToList())).ToList();
+            var innerResults = new List<TargetResult>();
+            foreach (var (file, name) in inner)
+            {
+                var dets = allDetections.Where(d => Same(d.Target, file)).ToList();
+                try { innerResults.Add(InnerResult($"{path} > {name}", file, dets)); }
+                // The antivirus on this PC may take an extracted file away; what our engines found in it still counts.
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (dets.Count == 0) { skipped.Add($"{name} ({ex.Message})"); continue; }
+                    var (v, r) = VerdictEngine.Evaluate(dets, null, [], null);
+                    innerResults.Add(new($"{path} > {name}", null, v, r, dets.Select(d => d with { Target = $"{path} > {name}" }).ToList(), [], null));
+                }
+            }
+            if (skipped.Count > 0)
+                runs.Add(new("Arşiv içeriği", EngineStatus.Skipped, [], null,
+                    $"{skipped.Count} dosya tek tek incelenmedi: {string.Join(", ", skipped.Take(5))}{(skipped.Count > 5 ? $" ve {skipped.Count - 5} tane daha" : "")}"));
 
             var vtResult = vt is null ? VtDisabled : await vt.LookupAsync(facts.Sha256, ct);
             var hits = Heuristics.ForFile(facts, pe, sig, container);
@@ -74,14 +90,13 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
         _ => "Temiz",
     };
 
-    static TargetResult InnerResult(string archive, string file, IReadOnlyList<Detection> dets)
+    static TargetResult InnerResult(string display, string file, IReadOnlyList<Detection> dets)
     {
         var f = FileFacts.Compute(file, extractStrings: false);
         var s = f.DetectedType == "pe" ? SignatureChecker.Check(file) : null;
         var p = f.DetectedType == "pe" ? PeAnalyzer.Analyze(file) : null;
         var hits = Heuristics.ForFile(f, p, s, null);
         var (v, r) = VerdictEngine.Evaluate(dets, null, hits, s);
-        var display = $"{archive} > {ContainerInspector.EntryNameOf(file)}";
         return new TargetResult(display, f.Sha256, v, r, dets.Select(d => d with { Target = display }).ToList(), hits, null);
     }
 

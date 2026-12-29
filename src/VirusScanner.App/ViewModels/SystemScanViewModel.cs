@@ -147,7 +147,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         Clear();
         Show(r);
         ReportJsonPath = jsonPath;
-        Phase = "Kayıtlı tarama"; Counter = $"{ReportInfo.Text(r.Kind)} · {r.StartedAt.ToLocalTime():dd.MM.yyyy HH:mm}"; Status = "";
+        Phase = "Kayıtlı tarama"; Counter = $"{ReportInfo.Text(r.Kind)} · {r.StartedAt.ToLocalTime():dd.MM.yyyy HH:mm}"; Status = ScanHistory.Unfinished(r) is { } w ? w + " Ayrıntı 'Motorlar' sekmesinde." : "";
     }
 
     void Clear()
@@ -198,6 +198,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
             ReportJsonPath = Services.Reports.Save(report);
             if (changes is { } c) { ChangesTitle = c.Title; Changes = c.Lines; }
             Status = report.Cancelled ? "Tarama iptal edildi; o ana kadarki sonuçlar gösteriliyor." : $"Bitti: {report.Results.Count} bulgu.";
+            if (ScanHistory.Unfinished(report) is { } w) Status += $" {w} Ayrıntı 'Motorlar' sekmesinde.";
         }
         finally
         {
