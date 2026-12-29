@@ -152,6 +152,16 @@ public class ExternalScannersTests
         Assert.True(r.InJob);
     }
 
+    /// <summary>MSRT does its work in a child process (MRT.exe), so the priority has to reach the children too.</summary>
+    [Fact]
+    public async Task ProcessRunner_RunsScannerAndItsChildrenAtIdlePriority()
+    {
+        // ping gives the job time to hold cmd before cmd starts the child
+        var r = await ProcessRunner.RunAsync("cmd.exe", ["/c", "ping -n 2 127.0.0.1 >nul & powershell -NoProfile -Command (Get-Process -Id $PID).PriorityClass"],
+            TimeSpan.FromSeconds(30), CancellationToken.None);
+        Assert.Equal("Idle", r.StdOut.Trim());
+    }
+
     [Fact]
     public void CopyUserScanners_CopiesAndNeverTouchesSource()
     {
