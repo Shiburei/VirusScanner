@@ -113,8 +113,9 @@ public sealed partial class SystemScanViewModel : ObservableObject
     static string Remaining(TimeSpan t) => t.TotalMinutes < 1 ? "1 dk'dan az"
         : t.TotalHours >= 1 ? $"~{(int)t.TotalHours} sa {t.Minutes} dk" : $"~{(int)Math.Ceiling(t.TotalMinutes)} dk";
 
-    // The outside scanners take minutes whatever the profile, so a Flash scan leaves them out unless the user ticks them.
+    // The outside scanners take minutes and look at the whole PC whatever the profile, so a Flash or Custom scan leaves them out unless the user ticks them.
     partial void OnFlashChanged(bool value) => RefreshEngines();
+    partial void OnCustomChanged(bool value) => RefreshEngines();
 
     /// <param name="keepTicks">Only looks again at which engines are installed; what the user ticked stays.</param>
     public void RefreshEngines(bool keepTicks = false)
@@ -126,7 +127,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         Engines.Add(new("YARA", EngineLocator.YaraExe() != null && File.Exists(EngineFactory.CompiledRulesPath(p)), "Kurallar Güncelle ile indirilir", true));
         foreach (var s in ExternalScanners.All)
             Engines.Add(new(s.Name, s.IsAvailable(p), s.Name == "KVRT" ? "Kendi penceresinde çalışır, işlemleri sen onaylarsın" : "Sadece tespit modunda çalışır",
-                isChecked: !Flash && s.Name != "KVRT")); // KVRT waits for the user in its own window, so it is opt-in per scan
+                isChecked: !Flash && !Custom && s.Name != "KVRT")); // KVRT waits for the user in its own window, so it is opt-in per scan
         foreach (var e in Engines.Where(e => e.Available)) if (before.TryGetValue(e.Name, out var ticked)) e.IsChecked = ticked;
         Summarize();
     }

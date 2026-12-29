@@ -29,6 +29,8 @@ public sealed class SystemScanner(
     public const int VtLookupMax = 20;
     /// <summary>Small batches, several at once: one slow archive then holds up only its own batch, not the whole scan.</summary>
     internal int BatchSize { get; init; } = 100;
+    /// <summary>A full scan takes hours; if the app is closed or the PC restarts, only this much has to be scanned again.</summary>
+    static readonly TimeSpan SaveCleanEvery = TimeSpan.FromMinutes(5);
     // As many as ClamAV has threads: with fewer, the batches that wait for one slow archive leave most of its threads idle.
     static readonly int BatchesAtOnce = Math.Max(8, Environment.ProcessorCount);
     internal TimeProvider Time { get; init; } = TimeProvider.System;
@@ -186,6 +188,11 @@ public sealed class SystemScanner(
                         }
                     }
                 }, pct)).ToList();
+                var saver = Task.Run(async () =>
+                {
+                    using var t = new PeriodicTimer(SaveCleanEvery, Time);
+                    while (await t.WaitForNextTickAsync(pct)) clean.Save();
+                }, pct);
                 var hashersDone = Task.WhenAll(hashers).ContinueWith(_ => batch.Writer.TryComplete(), TaskScheduler.Default);
 
                 try
@@ -205,7 +212,7 @@ public sealed class SystemScanner(
                 finally
                 {
                     pipelineCts.Cancel();
-                    try { await Task.WhenAll([.. hashers, producer, counter]); } catch (OperationCanceledException) { }
+                    try { await Task.WhenAll([.. hashers, producer, counter, saver]); } catch (OperationCanceledException) { }
                     clean.Save(); // also after a cancel, so the next scan continues from here
                 }
                 foreach (var e in set.Engines)

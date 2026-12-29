@@ -12,7 +12,9 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
     {
         path = Path.GetFullPath(path);
         var facts = FileFacts.Compute(path);
-        var sig = facts.DetectedType == "pe" ? SignatureChecker.Check(path) : null;
+        // The signature check and VirusTotal mostly wait for the network, so they run beside the engines.
+        var sigTask = Task.Run(() => facts.DetectedType == "pe" ? SignatureChecker.Check(path) : null, ct);
+        var vtTask = vt is null ? Task.FromResult(VtDisabled) : vt.LookupAsync(facts.Sha256, ct);
         var pe = facts.DetectedType == "pe" ? PeAnalyzer.Analyze(path) : null;
         var container = ContainerInspector.Inspect(path, facts.DetectedType);
 
@@ -23,22 +25,22 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
                 ? ContainerInspector.ExtractForScan(path, tempDir) : ([], []);
 
             var skipped = skippedEntries.ToList();
-            var runs = new List<EngineRun>();
-            var allDetections = new List<Detection>();
-            foreach (var e in engines)
+            var files = (IReadOnlyList<string>)[path, .. inner.Select(x => x.Path)];
+            var results = await Task.WhenAll(engines.Select(e => Task.Run(async () =>
             {
                 try
                 {
                     string? note = null;
-                    var d = await e.ScanFilesAsync([path, .. inner.Select(x => x.Path)], ct, i => note = "tam taranamadı: " + i.Reason);
-                    allDetections.AddRange(d);
-                    runs.Add(new(e.Name, EngineStatus.Ok, d.Where(x => Same(x.Target, path)).ToList(), null, note));
+                    var d = await e.ScanFilesAsync(files, ct, i => note = "tam taranamadı: " + i.Reason);
+                    return (Run: new EngineRun(e.Name, EngineStatus.Ok, d.Where(x => Same(x.Target, path)).ToList(), null, note), Detections: d);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    runs.Add(new(e.Name, EngineStatus.Failed, [], null, ex.Message));
+                    return (new EngineRun(e.Name, EngineStatus.Failed, [], null, ex.Message), []);
                 }
-            }
+            }, ct)));
+            var runs = results.Select(r => r.Run).ToList();
+            var allDetections = results.SelectMany(r => r.Detections).ToList();
 
             var innerResults = new List<TargetResult>();
             foreach (var (file, name) in inner)
@@ -57,7 +59,8 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
                 runs.Add(new("Arşiv içeriği", EngineStatus.Skipped, [], null,
                     $"{skipped.Count} dosya tek tek incelenmedi: {string.Join(", ", skipped.Take(5))}{(skipped.Count > 5 ? $" ve {skipped.Count - 5} tane daha" : "")}"));
 
-            var vtResult = vt is null ? VtDisabled : await vt.LookupAsync(facts.Sha256, ct);
+            var vtResult = await vtTask;
+            var sig = await sigTask;
             var hits = Heuristics.ForFile(facts, pe, sig, container);
             var draft = new FileReport(facts, sig, pe, container, innerResults, runs, hits, vtResult, Verdict.Clean, []);
             return WithVt(draft, vtResult);

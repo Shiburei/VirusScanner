@@ -21,6 +21,8 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
     [ObservableProperty] string? _reportJsonPath;
 #pragma warning restore MVVMTK0045
 
+    static readonly WarmEngineSet EnginesInUse = new(ct => EngineFactory.StartFileEnginesAsync(Services.Paths, ct), () => EngineFactory.Stamp(Services.Paths), TimeSpan.FromMinutes(3));
+
     public IReadOnlyList<InfoRow> General => Report is null ? [] :
     [
         new("Dosya", Report.Facts.Path),
@@ -108,15 +110,14 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
         Report = null;
         try
         {
-            Status = "ClamAV imzaları yükleniyor… (10–30 sn)";
+            if (!EnginesInUse.IsWarm) Status = "ClamAV imzaları yükleniyor… (10–30 sn)";
             var started = DateTimeOffset.Now;
-            FileReport report;
-            await using (var set = await EngineFactory.StartFileEnginesAsync(Services.Paths, CancellationToken.None))
+            var report = await EnginesInUse.UseAsync(async set =>
             {
                 Status = $"Analiz ediliyor: {Path.GetFileName(path)}";
-                report = await Task.Run(() => new FileAnalyzer(set.Engines, Services.Vt()).AnalyzeAsync(path, CancellationToken.None));
-                report = report with { Engines = [.. report.Engines, .. set.Missing.Select(m => new EngineRun(m.Split(' ')[0], EngineStatus.Skipped, [], null, m))] };
-            }
+                var r = await Task.Run(() => new FileAnalyzer(set.Engines, Services.Vt()).AnalyzeAsync(path, CancellationToken.None));
+                return r with { Engines = [.. r.Engines, .. set.Missing.Select(m => new EngineRun(m.Split(' ')[0], EngineStatus.Skipped, [], null, m))] };
+            }, CancellationToken.None);
             Report = report;
             Save(report, started);
             Status = $"Bitti: {FileAnalyzer.VerdictText(report.Verdict)}";

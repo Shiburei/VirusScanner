@@ -9,7 +9,7 @@ Tarih: 2026-11-18. Kararlar grilling oturumunda S1–S24 olarak alındı; numara
 - Klasör düzeni: `VirusScanner\` kökünde `VirusScanner.exe`, `engines\`, `rules\`, `quarantine\`, `reports\`; kaynak `src\`. (S17)
 
 ## Motorlar (hibrit, S1, S11)
-- CLI ile entegre: ClamAV (`clamd` sadece tarama süresince açık), YARA + YARA-Forge kuralları, MSRT, AdwCleaner, HitmanPro, KVRT. Her taramada onay kutularıyla seçilir.
+- CLI ile entegre: ClamAV (`clamd` sadece tarama süresince açık; dosya analizinden sonra en çok 3 dakika daha bekler, sonraki analiz imzaları yeniden yüklemesin), YARA + YARA-Forge kuralları, MSRT, AdwCleaner, HitmanPro, KVRT. Her taramada onay kutularıyla seçilir.
 - Sadece başlatma düğmesi: ESET Online Scanner, Housecall.
 - Kullanıcının 5 tarayıcısı ve KVRT `engines\` içine kopyalanır, orijinallere dokunulmaz; ClamAV/YARA/nmap kurulu yerlerinden bulunur. Dış tarayıcılar exe'ye gömülmez. (S8, S17)
 

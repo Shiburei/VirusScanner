@@ -27,6 +27,7 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
     public string Name => "ClamAV";
     public bool RemembersClean => true;
     internal int ProcessId => _clamd.Id;
+    public bool IsRunning => !_clamd.HasExited;
 
     ClamAvEngine(Process clamd, int port, string tempDir, TimeSpan timeLimit) { _clamd = clamd; _port = port; _tempDir = tempDir; _timeLimit = timeLimit; }
 

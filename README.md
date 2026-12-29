@@ -66,7 +66,7 @@ Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: C
 
 ## Güvenlik önlemleri
 - `engines\` içindeki her exe, çalıştırılmadan hemen önce Authenticode imzası ve beklenen üretici (Microsoft, Malwarebytes, Sophos, Kaspersky, ESET, Trend Micro) için yeniden kontrol edilir. Bu, MSRT yerine başka bir Microsoft aracının çalışmasını da engeller.
-- Başlatılan tüm alt süreçler (clamd, dış tarayıcılar), uygulama kapanınca kendiliğinden sonlanan bir Windows job object'ine bağlanır.
+- Başlatılan tüm alt süreçler (clamd, dış tarayıcılar), uygulama kapanınca kendiliğinden sonlanan bir Windows job object'ine bağlanır. ClamAV dosya analizinden sonra 3 dakika açık bekler (1 GB'tan fazla bellek kullanır), böylece art arda yapılan analizler imzaları yeniden yüklemez.
 - Uygulama yönetici olarak çalışır. Bağlantılar ise yönetici olmayan Explorer üzerinden açılır.
 - VirusTotal API anahtarı DPAPI ile şifrelenip saklanır.
 

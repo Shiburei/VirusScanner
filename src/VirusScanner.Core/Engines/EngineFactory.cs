@@ -6,6 +6,9 @@ public sealed class FileEngineSet(IReadOnlyList<IFileEngine> engines, IReadOnlyL
     /// <summary>Turkish, user-facing reasons for engines that could not start.</summary>
     public IReadOnlyList<string> Missing { get; } = missing;
 
+    /// <summary>False when an engine is missing or clamd has died, so a new start may do better.</summary>
+    public bool Usable => Missing.Count == 0 && Engines.OfType<ClamAvEngine>().All(e => e.IsRunning);
+
     public async ValueTask DisposeAsync()
     {
         foreach (var e in Engines.OfType<IAsyncDisposable>()) await e.DisposeAsync();
@@ -15,6 +18,14 @@ public sealed class FileEngineSet(IReadOnlyList<IFileEngine> engines, IReadOnlyL
 public static class EngineFactory
 {
     public static string CompiledRulesPath(AppPaths p) => Path.Combine(p.Rules, "compiled.yarc");
+
+    /// <summary>Changes when the ClamAV signatures or the YARA rules were updated.</summary>
+    public static string Stamp(AppPaths p)
+    {
+        var db = EngineLocator.ClamAvDir() is { } dir ? new DirectoryInfo(Path.Combine(dir, "database")) : null;
+        var signatures = db is { Exists: true } ? db.GetFiles().Select(f => f.LastWriteTimeUtc.Ticks).DefaultIfEmpty().Max() : 0;
+        return $"{signatures}|{File.GetLastWriteTimeUtc(CompiledRulesPath(p)).Ticks}";
+    }
 
     /// <summary>Starts ClamAV (clamd) and YARA if available. Caller disposes the set to stop clamd.</summary>
     public static async Task<FileEngineSet> StartFileEnginesAsync(AppPaths p, CancellationToken ct, bool clamAv = true, bool yara = true,
