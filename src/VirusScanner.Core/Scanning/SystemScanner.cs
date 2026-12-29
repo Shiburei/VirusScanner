@@ -8,7 +8,7 @@ namespace VirusScanner.Core.Scanning;
 
 /// <param name="Processed">Files finished in any way (scanned, hash-only, excluded, unreadable); compare with <paramref name="Counted"/>.</param>
 /// <param name="Counted">Files found by the separate counting pass so far; the total once <paramref name="CountDone"/>.</param>
-/// <param name="Step">1 = file scan, 2 = outside scanners and VirusTotal side by side; out of <paramref name="Steps"/>.</param>
+/// <param name="Step">1 = file scan, 2 = VirusTotal and the outside scanners that are not done yet; out of <paramref name="Steps"/>.</param>
 public sealed record ScanProgress(long Done, long Queued, string? Current, int Threats, string Phase,
     long Processed = 0, long Counted = 0, bool CountDone = false, int Step = 0, int Steps = 0);
 
@@ -60,7 +60,8 @@ public sealed class SystemScanner(
         var incomplete = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // path -> message
         var excludedByHash = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         // The outside scanners and the autostart check do not go through the file queue, so their findings are filtered here. Targets can also be registry keys.
-        bool IsExcluded(string t) => excludedByHash.ContainsKey(t) || Path.IsPathFullyQualified(t) && exclusions.IsExcludedPath(t);
+        // They can also come across clamd's temporary copies, whose originals are scanned anyway.
+        bool IsExcluded(string t) => excludedByHash.ContainsKey(t) || t.StartsWith(ClamAvEngine.TempRoot(p) + "\\", StringComparison.OrdinalIgnoreCase) || Path.IsPathFullyQualified(t) && exclusions.IsExcludedPath(t);
         long done = 0, queued = 0, skipped = 0, counted = 0;
         bool cancelled = false, countDone = false;
         var outside = systemScanners.Where(s => req.Engines.Contains(s.Name)).ToList();
@@ -90,6 +91,27 @@ public sealed class SystemScanner(
                 return new TargetResult(t, hashes.GetValueOrDefault(t), v, reasons, d, hits, vtr);
             }).ToList();
         }
+        // The outside scanners mostly wait for the disk or the cloud, so they run beside the file scan and beside VirusTotal.
+        var running = outside.Where(s => s.IsAvailable(p)).Select(s => s.Name).Concat(vt is null ? [] : ["VirusTotal"]).ToList();
+        void ReportRunning(string? finished = null)
+        {
+            lock (running)
+            {
+                if (finished != null) running.Remove(finished);
+                if (step == 2) Report(running.Count > 0 ? "Çalışan araçlar: " + string.Join(", ", running) : "Sonuçlar hazırlanıyor");
+            }
+        }
+        using var outsideCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var runs = new EngineRun?[outside.Count];
+        var outsideDone = Task.CompletedTask;
+        Task RunOutside() => Task.WhenAll(outside.Select((s, i) => Task.Run(async () =>
+        {
+            if (!s.IsAvailable(p)) { runs[i] = new(s.Name, EngineStatus.Skipped, [], null, $"{s.Name} bulunamadı"); return; }
+            try { runs[i] = await s.RunAsync(p, req.Kind, outsideCts.Token); }
+            catch (Exception e) when (e is not OperationCanceledException) { runs[i] = new(s.Name, EngineStatus.Failed, [], null, e.Message); }
+            foreach (var d in runs[i]!.Detections) detections.Add(d);
+            ReportRunning(s.Name);
+        }, outsideCts.Token)));
         // Stops producer and hashers on every exit path (cancel, engine crash), not only on user cancel.
         using var pipelineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var pct = pipelineCts.Token;
@@ -114,6 +136,7 @@ public sealed class SystemScanner(
                 try { await (await starting).DisposeAsync(); } catch (Exception) { } // the first error is the one to report
                 throw;
             }
+            outsideDone = RunOutside();
             await using (var set = await starting)
             {
                 if (req.Kind == ScanKind.Flash)
@@ -154,6 +177,9 @@ public sealed class SystemScanner(
                 }, pct);
 
                 var batch = Channel.CreateBounded<string>(BatchSize * 4);
+                // A folder full of archives would otherwise fill every batch, and all other files would wait for minutes. Unbounded, because
+                // a full queue would stop the hashers, and with them the other files; it only holds paths.
+                var archives = Channel.CreateUnbounded<string>();
                 var hashers = Enumerable.Range(0, Environment.ProcessorCount).Select(_ => Task.Run(async () =>
                 {
                     var head = new byte[16];
@@ -180,7 +206,7 @@ public sealed class SystemScanner(
                             var (mismatch, why) = FileFacts.ExtensionCheck(f, FileFacts.DetectType(head.AsSpan(0, n)));
                             if (mismatch) mismatches[f] = Heuristics.ExtensionHit(f, why);
                             if (len > HashOnlyAbove) { hashOnly.Add(f); Interlocked.Increment(ref done); continue; }
-                            await batch.Writer.WriteAsync(f, pct);
+                            await (head[0] == 'P' && head[1] == 'K' && n > 1 ? archives : batch).Writer.WriteAsync(f, pct);
                         }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                         {
@@ -193,11 +219,11 @@ public sealed class SystemScanner(
                     using var t = new PeriodicTimer(SaveCleanEvery, Time);
                     while (await t.WaitForNextTickAsync(pct)) clean.Save();
                 }, pct);
-                var hashersDone = Task.WhenAll(hashers).ContinueWith(_ => batch.Writer.TryComplete(), TaskScheduler.Default);
+                var hashersDone = Task.WhenAll(hashers).ContinueWith(_ => { batch.Writer.TryComplete(); archives.Writer.TryComplete(); }, TaskScheduler.Default);
 
                 try
                 {
-                    await Parallel.ForEachAsync(Batches(batch.Reader, BatchSize, ct), new ParallelOptions { MaxDegreeOfParallelism = BatchesAtOnce, CancellationToken = ct }, async (files, _) =>
+                    Task ScanAll(Channel<string> from, int size) => Parallel.ForEachAsync(Batches(from.Reader, size, ct), new ParallelOptions { MaxDegreeOfParallelism = BatchesAtOnce, CancellationToken = ct }, async (files, _) =>
                     {
                         await pause.WaitAsync(ct);
                         Report(scanning, files[^1]);
@@ -205,6 +231,8 @@ public sealed class SystemScanner(
                         Interlocked.Add(ref done, files.Count);
                         Report(scanning);
                     });
+                    async Task ScanOthers() { await ScanAll(batch, BatchSize); scanning = "Arşivler taranıyor"; }
+                    await Task.WhenAll(ScanOthers(), ScanAll(archives, Math.Max(1, BatchSize / 5))); // small ones, so that the progress keeps moving
                     await Task.WhenAll(hashers);
                     await hashersDone;
                     await producer;
@@ -241,30 +269,8 @@ public sealed class SystemScanner(
                 heuristicTargets[path] = (heuristicTargets.TryGetValue(path, out var prev) ? [.. prev.Hits.Where(h => hits.All(x => x.Code != h.Code)), .. hits] : hits, sig);
 
             step = steps;
-            var running = outside.Where(s => s.IsAvailable(p)).Select(s => s.Name).Concat(vt is null ? [] : ["VirusTotal"]).ToList();
-            void ReportRunning(string? finished = null)
-            {
-                lock (running)
-                {
-                    if (finished != null) running.Remove(finished);
-                    Report(running.Count > 0 ? "Çalışan araçlar: " + string.Join(", ", running) : "Sonuçlar hazırlanıyor");
-                }
-            }
             ReportRunning();
-            // These tools mostly wait for the disk, the cloud or (VirusTotal) a rate limit, so they run side by side.
-            var runs = new EngineRun?[outside.Count];
-            try
-            {
-                await Task.WhenAll([AskVirusTotal(), .. outside.Select((s, i) => Task.Run(async () =>
-                {
-                    if (!s.IsAvailable(p)) { runs[i] = new(s.Name, EngineStatus.Skipped, [], null, $"{s.Name} bulunamadı"); return; }
-                    try { runs[i] = await s.RunAsync(p, req.Kind, ct); }
-                    catch (Exception e) when (e is not OperationCanceledException) { runs[i] = new(s.Name, EngineStatus.Failed, [], null, e.Message); }
-                    foreach (var d in runs[i]!.Detections) detections.Add(d);
-                    ReportRunning(s.Name);
-                }, ct))]);
-            }
-            finally { engineRuns.AddRange(runs.OfType<EngineRun>()); }
+            await Task.WhenAll(AskVirusTotal(), outsideDone);
             await AskVirusTotal(); // files that only an outside scanner found suspicious
 
             async Task AskVirusTotal()
@@ -290,6 +296,12 @@ public sealed class SystemScanner(
         {
             cancelled = true;
         }
+        finally
+        {
+            outsideCts.Cancel(); // they are done by now, unless the scan was cancelled or failed
+            try { await outsideDone; } catch (OperationCanceledException) { }
+        }
+        engineRuns.AddRange(runs.OfType<EngineRun>());
 
         var results = Evaluate();
         if (vt is null) engineRuns.Add(new("VirusTotal", EngineStatus.Skipped, [], null, "API anahtarı yok"));
@@ -335,30 +347,31 @@ public sealed class SystemScanner(
         ConcurrentBag<Detection> detections, ConcurrentBag<string> unreadable, ConcurrentDictionary<string, string> incomplete,
         ConcurrentDictionary<string, string> hashes, CleanCache clean, bool skipGaveUp, CancellationToken ct)
     {
-        foreach (var e in engines.Where(e => !failed.ContainsKey(e.Name)))
+        // Side by side: YARA uses the processor while ClamAV waits for the disk.
+        await Task.WhenAll(engines.Where(e => !failed.ContainsKey(e.Name)).Select(e => Task.Run(async () =>
         {
             bool NeedsScan(string f)
             {
                 if (!hashes.TryGetValue(f, out var sha)) return true;
-                if (skipGaveUp && clean.IsKnownGaveUp(sha)) { incomplete[f] = $"{f}: {e.Name} tam tarayamadı, önceki taramada sınıra takıldı"; return false; }
+                if (skipGaveUp && clean.IsKnownGaveUp(sha)) { incomplete[f] = Rescan.Message(f, e.Name, Rescan.GaveUpBefore); return false; }
                 return !clean.IsKnownClean(sha);
             }
             var batch = e.RemembersClean ? files.Where(NeedsScan).ToList() : files;
-            if (batch.Count == 0) continue;
+            if (batch.Count == 0) return;
             try
             {
                 var notClean = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
                 foreach (var d in await e.ScanFilesAsync(batch, ct, i =>
                          {
                              notClean[i.Path] = 0;
-                             incomplete[i.Path] = $"{i.Path}: {e.Name} tam tarayamadı, {i.Reason}";
-                             if (i.HitLimit && e.RemembersClean) clean.AddGaveUp(hashes[i.Path]);
+                             incomplete[i.Path] = Rescan.Message(i.Path, e.Name, i.Reason);
+                             if (i.HitLimit && e.RemembersClean && hashes.TryGetValue(i.Path, out var sha)) clean.AddGaveUp(sha);
                          }))
                 {
                     notClean[d.Target] = 0;
                     detections.Add(d);
                 }
-                if (e.RemembersClean) foreach (var f in batch.Where(f => !notClean.ContainsKey(f))) clean.AddClean(hashes[f]);
+                if (e.RemembersClean) foreach (var f in batch.Where(f => !notClean.ContainsKey(f))) if (hashes.TryGetValue(f, out var sha)) clean.AddClean(sha); // another engine may have found it unreadable
             }
             catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException or OperationCanceledException))
             {
@@ -377,7 +390,7 @@ public sealed class SystemScanner(
                     }
                 }
             }
-        }
+        }, ct)));
     }
 
     static (List<HeuristicHit> Hits, SignatureInfo? Sig, string Sha256) Inspect(string path, SignatureInfo? knownSig)

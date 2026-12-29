@@ -47,6 +47,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [ObservableProperty] string? _current;
     [ObservableProperty] string _status = "";
     [ObservableProperty] ScanReport? _report;
+    /// <summary>Button text while the report has files that ClamAV did not finish in time; null hides the button.</summary>
+    [ObservableProperty] string? _rescanText;
     [ObservableProperty] string? _reportJsonPath;
     [ObservableProperty] double _percent;
     [ObservableProperty] string _percentText = "";
@@ -205,18 +207,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         {
             ConfirmVt = (files, time) => Application.Current.Dispatcher.InvokeAsync(() => MainWindow.Instance.AskVirusTotalAsync(files, Remaining(time), DateTime.Now + time)).Task.Unwrap(),
         };
-        _last = null; _rateStart = null; _stepStart = DateTime.Now;
-        Percent = 0; PercentText = ""; IsIndeterminate = true;
-        var progress = new Progress<ScanProgress>(sp =>
-        {
-            if (sp.Step != _last?.Step) _stepStart = DateTime.Now;
-            // The rate is measured from the first scanned batch, so the slow preparation does not inflate the ETA.
-            if (_rateStart is null && sp.Step == 1 && sp.Processed > 0) _rateStart = (DateTime.Now, sp.Processed);
-            _last = sp;
-            if (sp.Current != null) Current = sp.Current;
-            UpdateProgress();
-        });
-        _tick.Start();
+        var progress = StartProgress();
         try
         {
             var report = await Task.Run(() => scanner.RunAsync(new ScanRequest(kind, Custom ? CustomPath : null, chosen), progress, _pause, _cts.Token));
@@ -227,11 +218,64 @@ public sealed partial class SystemScanViewModel : ObservableObject
             Status = report.Cancelled ? "Tarama iptal edildi; o ana kadarki sonuçlar gösteriliyor." : $"Bitti: {report.Results.Count} bulgu.";
             if (ScanHistory.Unfinished(report) is { } w) Status += $" {w} Ayrıntı 'Motorlar' sekmesinde.";
         }
-        finally
+        finally { EndProgress(); }
+    }
+
+    Progress<ScanProgress> StartProgress()
+    {
+        _last = null; _rateStart = null; _stepStart = DateTime.Now;
+        Percent = 0; PercentText = ""; IsIndeterminate = true;
+        _tick.Start();
+        return new(sp =>
         {
-            _tick.Stop();
-            IsRunning = false; IsPaused = false; Current = null; PercentText = "";
+            if (sp.Step != _last?.Step) _stepStart = DateTime.Now;
+            if (sp.Phase != _last?.Phase) _rateStart = null; // archives take far longer per file than the rest
+            // The rate is measured from the first scanned batch, so the slow preparation does not inflate the ETA.
+            if (_rateStart is null && sp.Step == 1 && sp.Processed > 0) _rateStart = (DateTime.Now, sp.Processed);
+            _last = sp;
+            if (sp.Current != null) Current = sp.Current;
+            UpdateProgress();
+        });
+    }
+
+    void EndProgress()
+    {
+        _tick.Stop();
+        IsRunning = false; IsPaused = false; Current = null; PercentText = "";
+    }
+
+    partial void OnReportChanged(ScanReport? value) =>
+        RescanText = value is not null && Rescan.Files(value).Count is > 0 and var n ? $"Yarım kalanları tamamla ({n:N0})" : null;
+
+    /// <summary>Optional, because it can take longer than the scan itself.</summary>
+    [RelayCommand]
+    async Task RescanAsync()
+    {
+        if (IsRunning || Report is not { } before || ReportJsonPath is not { } json) return;
+        IsRunning = true; IsPaused = false; Status = "";
+        CloseSettings();
+        _pause = new PauseGate();
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        var p = Services.Paths;
+        var progress = StartProgress();
+        try
+        {
+            var (now, error) = await Task.Run(() => Rescan.RunAsync(p, new Exclusions(p), before, c => EngineFactory.StartFileEnginesAsync(p, c, yara: false), progress, _pause, ct));
+            Services.Reports.Update(json, now);
+            // The findings stay usable meanwhile, so what the user did with them has to survive the refresh.
+            var notes = Results.ToDictionary(r => r.Item.Path, r => r.Note, StringComparer.OrdinalIgnoreCase);
+            var (title, changes) = (ChangesTitle, Changes);
+            Clear();
+            Show(now);
+            foreach (var r in Results) r.Note = notes.GetValueOrDefault(r.Item.Path);
+            ChangesTitle = title; Changes = changes;
+            var left = Rescan.Files(now).Count;
+            Status = (error != null ? $"Yarıda kaldı: {error}. " : ct.IsCancellationRequested ? "Durduruldu; o ana kadarki sonuçlar rapora eklendi. " : "Bitti: ")
+                + $"{now.Stats.CleanCount - before.Stats.CleanCount:N0} dosya temiz çıktı, {now.Results.Count - before.Results.Count} yeni bulgu"
+                + (left > 0 ? $", {left:N0} dosya hâlâ bekliyor." : now.Unreadable.Count > 0 ? ". Taranamayanların listesi 'Taranamayanlar' sekmesinde." : ".");
         }
+        finally { EndProgress(); }
     }
 
     void Show(ScanReport r)

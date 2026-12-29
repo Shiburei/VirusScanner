@@ -23,7 +23,11 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
     readonly TimeSpan _timeLimit;
     // Batches overlap, so the limit is per engine: more connections than threads would only queue up inside clamd.
     readonly SemaphoreSlim _slots = new(Environment.ProcessorCount);
+    // clamd unpacks every file of an archive to disk and mostly waits for that, so archives have their own slots:
+    // in shared ones a folder full of them leaves the processor idle while all other files wait.
+    readonly SemaphoreSlim _archives = new(Environment.ProcessorCount);
 
+    internal const string TimeLimitReached = "süre sınırı doldu";
     public string Name => "ClamAV";
     public bool RemembersClean => true;
     internal int ProcessId => _clamd.Id;
@@ -51,7 +55,7 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
             $"TCPSocket {port}",
             "TCPAddr 127.0.0.1",
             $"DatabaseDirectory {Path.Combine(clamDir, "database")}",
-            $"MaxThreads {Environment.ProcessorCount}",
+            $"MaxThreads {Environment.ProcessorCount * 2}",
             "StreamMaxLength 200M",
             "MaxFileSize 200M",
             "MaxScanSize 400M",
@@ -178,7 +182,8 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
         await Parallel.ForEachAsync(paths, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount, CancellationToken = ct },
             async (path, token) =>
             {
-                await _slots.WaitAsync(token);
+                var slots = IsZip(path) ? _archives : _slots;
+                await slots.WaitAsync(token);
                 try
                 {
                     await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, ChunkSize, true);
@@ -196,14 +201,24 @@ public sealed class ClamAvEngine : IFileEngine, IAsyncDisposable
                 {
                     onIncomplete(new(path, e.Message, false));
                 }
-                finally { _slots.Release(); }
+                finally { slots.Release(); }
             });
         return found.ToList();
     }
 
+    static bool IsZip(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
+            return fs.ReadByte() == 'P' && fs.ReadByte() == 'K';
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // the scan itself reports it
+    }
+
     string LimitText(string limit) => limit switch
     {
-        "MaxScanTime" => $"{_timeLimit.TotalSeconds:0} saniyelik süre sınırı doldu",
+        "MaxScanTime" => $"{_timeLimit.TotalSeconds:0} saniyelik {TimeLimitReached}",
         "MaxFiles" => "içinde çok fazla dosya var",
         _ => $"boyut sınırı aşıldı ({limit})",
     };

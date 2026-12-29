@@ -22,9 +22,15 @@ public sealed class ReportStore(AppPaths p)
         var stem = $"{r.StartedAt.ToLocalTime():yyyyMMdd-HHmmss}-{r.Kind.ToString().ToLowerInvariant()}";
         var json = Path.Combine(p.Reports, stem + ".json");
         for (int i = 2; File.Exists(json); i++) json = Path.Combine(p.Reports, $"{stem}-{i}.json");
+        Update(json, r);
+        return json;
+    }
+
+    /// <summary>Replaces a saved report, when its unfinished files were scanned again.</summary>
+    public void Update(string json, ScanReport r)
+    {
         JsonStore.Save(json, r);
         File.WriteAllText(Path.ChangeExtension(json, ".html"), HtmlReport.Render(r));
-        return json;
     }
 
     public IReadOnlyList<ReportInfo> List() => LoadAll().Select(x => new ReportInfo(x.Path, x.Report.Kind, x.Report.StartedAt,
