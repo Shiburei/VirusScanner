@@ -106,16 +106,16 @@ public class FlashScanTests
     }
 
     [Fact]
-    public async Task SignedProgramWithAnOddExtension_IsNotSuspicious()
+    public async Task SignedProgramNamedAsADocument_IsNotSuspicious()
     {
         if (TestUtil.FindEmbeddedMicrosoftSignedExe() is not { } signed) return;
         using var t = TestUtil.TempDir();
         var p = new AppPaths(t.File("app"));
         var root = Directory.CreateDirectory(t.File("scan")).FullName;
-        File.Copy(signed, Path.Combine(root, "steam.exe.old"));
-        File.WriteAllBytes(Path.Combine(root, "unsigned.exe.old"), [(byte)'M', (byte)'Z', 0, 0, 1, 2, 3]);
+        File.Copy(signed, Path.Combine(root, "signed.txt"));
+        File.WriteAllBytes(Path.Combine(root, "unsigned.txt"), [(byte)'M', (byte)'Z', 0, 0, 1, 2, 3]);
         var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([new FakeEngine()], [])), [], null, () => [], () => []);
         var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string>()), NoProgress, new PauseGate(), CancellationToken.None);
-        Assert.EndsWith("unsigned.exe.old", Assert.Single(r.Results).Path);
+        Assert.EndsWith("unsigned.txt", Assert.Single(r.Results).Path);
     }
 }

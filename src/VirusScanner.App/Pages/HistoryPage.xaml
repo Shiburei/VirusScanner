@@ -10,17 +10,28 @@
         <StackPanel>
             <TextBlock Text="Geçmiş" Style="{StaticResource PageTitle}" />
             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                <Button Content="Raporu aç" Click="Open" Padding="12,4" Margin="0,0,8,0" />
-                <Button Content="Seçili iki raporu karşılaştır" Click="Compare" Padding="12,4" />
+                <Button x:Name="OpenBtn" Content="Raporu aç" IsEnabled="False" Click="Open" Padding="12,4" Margin="0,0,8,0" />
+                <Button x:Name="HtmlBtn" Content="HTML olarak aç" IsEnabled="False" Click="OpenHtml" Padding="12,4" Margin="0,0,8,0" />
+                <Button x:Name="CompareBtn" Content="Seçili iki raporu karşılaştır" IsEnabled="False" Click="Compare" Padding="12,4"
+                        ToolTip="Ctrl ile iki rapor seç" ToolTipService.ShowOnDisabled="True" />
                 <TextBlock x:Name="Status" Style="{StaticResource Muted}" Margin="12,4,0,0" />
             </StackPanel>
         </StackPanel>
-        <DataGrid x:Name="Grid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Extended" MouseDoubleClick="Open">
+        <TextBlock Grid.Row="1" Text="Henüz kayıtlı tarama yok. Her tarama ve dosya analizi burada saklanır.">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource EmptyNote}">
+                    <Style.Triggers><DataTrigger Binding="{Binding HasItems, ElementName=Grid}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <DataGrid x:Name="Grid" Grid.Row="1" SelectionChanged="SelectionChanged" Visibility="{Binding HasItems, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVis}}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Extended" MouseDoubleClick="Open">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Tarih" Binding="{Binding StartedAt, StringFormat=dd.MM.yyyy HH:mm}" />
                 <DataGridTextColumn Header="Tür" Binding="{Binding KindText}" />
+                <DataGridTextColumn Header="Süre" Binding="{Binding Duration, StringFormat={}{0:hh\\:mm\\:ss}}" />
+                <DataGridTextColumn Header="Taranan dosya" Binding="{Binding FilesScanned, StringFormat=N0}" />
                 <DataGridTextColumn Header="Bulgu" Binding="{Binding ThreatCount}" />
-                <DataGridTextColumn Header="Dosya" Binding="{Binding JsonPath}" Width="*" />
+                <DataGridTextColumn Header="Durum" Binding="{Binding State}" Width="*" />
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel x:Name="DiffPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,12,0,0">

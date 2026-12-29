@@ -79,4 +79,39 @@ public class ReportTests
         Assert.Equal(@"C:\b.exe", Assert.Single(d.ResolvedThreats).Path);
         Assert.Empty(d.NewThreats);
     }
+
+    [Fact]
+    public void Labels_EveryValueShownToTheUser_IsTurkish()
+    {
+        foreach (var v in Enum.GetValues<PersistenceKind>().Cast<object>().Concat(Enum.GetValues<SignatureStatus>().Cast<object>()).Concat(Enum.GetValues<EngineStatus>().Cast<object>()))
+            Assert.NotEqual(v.ToString(), Labels.Text(v));
+        Assert.Equal("", Labels.Text(null)); // a startup item without a signature check
+    }
+
+    [Fact]
+    public void Cause_TheStrongestReasonNamesTheGroup()
+    {
+        static TargetResult T(Detection[] d, string[] codes, int vt = 0) => new("x", "aa", Verdict.Suspicious, [], d, [.. codes.Select(c => new HeuristicHit(c, 3, ""))], new(VtStatus.Found, vt, 0, 70, [], null, null));
+        Detection yara = new("YARA", "x", "R", false), clam = new("ClamAV", "x", "V", true);
+        Assert.Equal("Antivirüs tespiti", Labels.Cause(T([yara, clam], ["EXT_MISMATCH"], 9)));
+        Assert.Equal("VirusTotal'da zararlı diyen motor var", Labels.Cause(T([yara], [], 1)));
+        Assert.Equal("YARA kuralına benziyor", Labels.Cause(T([yara], ["EXT_MISMATCH"])));
+        Assert.Equal("Uzantısı içeriğiyle uyuşmuyor", Labels.Cause(T([], ["UNSIGNED_PE", "EXT_MISMATCH"])));
+        Assert.Equal("Şüpheli dosya yapısı", Labels.Cause(T([], ["UNSIGNED_PE", "HIGH_ENTROPY"])));
+    }
+
+    [Fact]
+    public void List_SaysHowLongItTook_AndWhetherTheScanWasComplete()
+    {
+        using var t = TestUtil.TempDir();
+        var store = new ReportStore(new AppPaths(t.Path));
+        EngineRun clam = new("ClamAV", EngineStatus.Failed, [], null, "x");
+        store.Save(Report(DateTimeOffset.Now));
+        store.Save(Report(DateTimeOffset.Now.AddHours(-1)) with { EngineRuns = [clam] });
+        store.Save(Report(DateTimeOffset.Now.AddHours(-2)) with { EngineRuns = [clam], Cancelled = true });
+        store.Save(Report(DateTimeOffset.Now.AddHours(-3)) with { Unreadable = [@"C:\a.jar: ClamAV tam tarayamadı, 30 saniyelik süre sınırı doldu", @"C:\b.txt: erişim engellendi"] });
+        var list = store.List();
+        Assert.Equal(["Tamamlandı", "ClamAV eksik", "İptal edildi · ClamAV eksik", "Tamamlandı · 1 dosya yarım tarandı"], list.Select(x => x.State));
+        Assert.Equal((TimeSpan.FromMinutes(5), 10), (list[0].Duration, list[0].FilesScanned));
+    }
 }

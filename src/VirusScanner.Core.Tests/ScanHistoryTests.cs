@@ -41,6 +41,18 @@ public class ScanHistoryTests
     }
 
     [Fact]
+    public void Unfinished_NamesTheEngineThatStopped()
+    {
+        Assert.Null(ScanHistory.Unfinished(R(ScanKind.Quick, 0).Item2));
+        EngineRun vt = new("VirusTotal", EngineStatus.Failed, [], null, "kota");
+        Assert.Null(ScanHistory.Unfinished(R(ScanKind.Quick, 0, runs: [.. Both, vt]).Item2));
+        var broken = R(ScanKind.Quick, 0, runs: [Both[0] with { Status = EngineStatus.Failed }, Both[1], vt]).Item2;
+        Assert.StartsWith("ClamAV taramayı tamamlayamadı", ScanHistory.Unfinished(broken));
+        Assert.Contains("ClamAV taramayı tamamlayamadı", HtmlReport.Render(broken));
+        Assert.StartsWith("YARA ", ScanHistory.Unfinished(R(ScanKind.Quick, 0, runs: [Both[0], Both[1] with { Status = EngineStatus.Skipped }]).Item2));
+    }
+
+    [Fact]
     public void Status_SaysWhatToDoNext()
     {
         Assert.Equal(PcAction.QuickScan, Status().Action);

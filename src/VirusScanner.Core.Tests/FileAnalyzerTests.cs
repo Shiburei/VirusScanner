@@ -44,4 +44,20 @@ public class FileAnalyzerTests(ClamFixture fx) : IClassFixture<ClamFixture>
         Assert.Equal(Verdict.Clean, r.Verdict);
         Assert.NotNull(r.Pe);
     }
+
+    [Fact]
+    public async Task Analyze_ZipWithBadNamesAndABigEntry_StillFindsTheThreat_AndListsWhatWasSkipped()
+    {
+        using var t = TestUtil.TempDir();
+        var zip = t.File("paket.zip");
+        using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(z.CreateEntry("a|b?.com").Open())) w.Write(TestUtil.EicarText);
+            using (var big = z.CreateEntry("big.bin").Open()) big.Write(new byte[50_000_001]);
+        }
+        var r = await Analyzer().AnalyzeAsync(zip, CancellationToken.None);
+        Assert.Equal(Verdict.Malicious, r.Verdict);
+        Assert.Equal($"{zip} > a|b?.com", Assert.Single(r.InnerFiles).Path);
+        Assert.Contains("big.bin (50 MB üstü)", Assert.Single(r.Engines, e => e.Engine == "Arşiv içeriği").Error);
+    }
 }

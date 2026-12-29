@@ -5,7 +5,7 @@ namespace VirusScanner.Core.Tests;
 public class HeuristicsTests
 {
     static FileFacts Facts(string type = "pe", bool mismatch = false) =>
-        new(@"C:\x\a.exe", 100, "m", "s1", "s256", type, mismatch, mismatch ? "çift uzantı: a.pdf.exe" : null, [], [], []);
+        new(mismatch ? @"C:\x\a.pdf.exe" : @"C:\x\a.exe", 100, "m", "s1", "s256", type, mismatch, mismatch ? "çift uzantı: a.pdf.exe" : null, [], [], []);
     static PeInfo Pe(double entropy, params string[] susp) =>
         new(true, false, false, null, null, [new PeSection(".text", 1000, entropy, true)], [], susp, new Dictionary<string, string>());
     static readonly SignatureInfo Unsigned = new(SignatureStatus.Unsigned, null, null, false);
@@ -34,6 +34,16 @@ public class HeuristicsTests
         var hits = Heuristics.ForFile(Facts(mismatch: true), Pe(5.0), Valid, null);
         Assert.Equal(3, hits.Single(h => h.Code == "EXT_MISMATCH").Points);
     }
+
+    [Theory]
+    [InlineData("fatura.pdf", 3)]
+    [InlineData("fatura.pdf.exe", 3)]
+    [InlineData("abc\u202Efdp.exe", 3)]
+    [InlineData("cyber_engine_tweaks.asi", 1)]
+    [InlineData("7z.sfx", 1)]
+    [InlineData("is-ABC.tmp", 1)]
+    public void ExtensionHit_IsEnoughOnItsOwn_OnlyForADisguise(string name, int points) =>
+        Assert.Equal(points, Heuristics.ExtensionHit(@"C:\x\" + name, "neden").Points);
 
     [Fact]
     public void Heuristics_PdfActive_And_EncryptedArchive()

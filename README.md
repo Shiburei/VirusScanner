@@ -21,7 +21,7 @@ Bütün kayıtlı taramalara bakarak durumu tek cümleyle söyler ve sıradaki i
 - **Ne değişti?** Tarama bitince bir önceki taramayla karşılaştırılır: yeni bulgular, yeni veya komutu değişmiş başlangıç öğeleri kısa cümlelerle gösterilir.
 - **Şimşek taramanın sınırı:** Değişmemiş eski dosyaları yeni imzalarla yeniden kontrol etmez. Pano bu yüzden 7 günde bir Hızlı tarama önerir. Karşılaştırılacak eski tarama yoksa Hızlı tarama olarak çalışır. Dış tarayıcılar bu profilde işaretli gelmez.
 - **Kontrol:** Tarama duraklatılabilir ve iptal edilebilir. 200 MB üstü dosyalar sadece hash ile kontrol edilir.
-- **Hız:** ClamAV'ın taradığı ve değişmemiş dosyalar 7 gün boyunca ona yeniden gönderilmez; YARA her taramada hepsine bakar. Hızlı taramada ClamAV dosya başına en fazla 30 saniye harcar (diğer profillerde 120). Sınıra takılan dosyalar temiz sayılmaz, "Taranamayanlar" listesinde gösterilir. Dış tarayıcılar ve VirusTotal sorguları aynı anda çalışır.
+- **Hız:** ClamAV'ın taradığı ve değişmemiş dosyalar 7 gün boyunca ona yeniden gönderilmez; YARA her taramada hepsine bakar. Hızlı taramada ClamAV dosya başına en fazla 30 saniye harcar (diğer profillerde 120). Sınıra takılan dosyalar temiz sayılmaz, "Taranamayanlar" listesinde gösterilir. Süreye takılanlar, sonuçlardaki isteğe bağlı "Yarım kalanları tamamla" düğmesiyle dosya başına 120 saniyeye kadar yeniden taranır; içinde çok fazla dosya olan veya çok büyük arşivlerde bu işe yaramaz. ClamAV, YARA ve dış tarayıcılar aynı anda çalışır; VirusTotal sorguları dosyalar bitince başlar.
 - **VirusTotal sorusu:** Sorulacak dosya varsa küçük bir pencere dosya sayısını ve tahmini süreyi gösterip izin ister (ücretsiz anahtar dakikada 4 sorguya izin verir). Hayır dersen tarama beklemeden biter. Yakın zamanda alınmış yanıtlar yeniden sorulmadan kullanılır.
 - **Taranmayanlar:** Uygulamanın çalışan exe'si ve `rules\` klasöründeki YARA kural dosyaları atlanır, çünkü kuralların kendileriyle eşleşirler.
 - **Ek düğmeler:** ESET Online Scanner ve Housecall kendi pencerelerinde açılır.
@@ -48,14 +48,14 @@ Bütün kayıtlı taramalara bakarak durumu tek cümleyle söyler ve sıradaki i
 | **Şüpheli** | VirusTotal'da 1–4 motor; bir YARA eşleşmesi; ya da sezgisel puan ≥ 3 |
 | **Temiz** | Hiçbiri |
 
-Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli API'ler, uzantı uyuşmazlığı, Temp/AppData'dan başlangıçta çalışan imzasız exe, Office makrosu, PDF içinde aktif içerik ve şifreli arşiv. Geçerli bir imza puanı düşürür ama dosya yine taranır. Rapor her kararın gerekçesini yazar.
+Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli API'ler, uzantı uyuşmazlığı, Temp/AppData'dan başlangıçta çalışan imzasız exe, Office makrosu, PDF içinde aktif içerik ve şifreli arşiv. Uzantı uyuşmazlığı tek başına yalnızca dosya zararsız bir belge gibi gösterilmişse yeter (`fatura.pdf` içinde exe); `.asi` veya `.tmp` gibi uzantılarda başka işaret de gerekir. Geçerli bir imza puanı düşürür ama dosya yine taranır. VirusTotal'da en az 50 motor dosyaya bakıp hiçbiri bir şey bulmadıysa, YARA eşleşmesi ve sezgisel puan dosyayı şüpheli yapmaz. Rapor her kararın gerekçesini yazar.
 
 ### Tehdit bulununca
 - **Otomatik silme yok:** Hiçbir şey kendiliğinden silinmez. Dış tarayıcılar sadece tespit modunda çalışır.
 - **Karantina:** Seçtiğin dosyalar şifrelenip `quarantine\` klasörüne taşınır. Oradan geri yüklenebilir veya kalıcı silinebilir; ikisi de onay ister.
 - **Süreçler:** Çalışan zararlı bir süreç onayınla sonlandırılır. Kritik Windows süreçlerine (csrss, lsass vb.) asla dokunulmaz.
 - **Başlangıç öğeleri:** Kayıt defteri ve servis girdileri tek tek, onayla kaldırılır.
-- **Raporlar:** Her tarama HTML ve JSON olarak `reports\` klasörüne kaydedilir. Geçmiş sekmesinde iki tarama karşılaştırılabilir.
+- **Raporlar:** Her tarama HTML ve JSON olarak `reports\` klasörüne kaydedilir. Geçmiş sekmesi her taramanın süresini ve eksik kalıp kalmadığını gösterir; eski bir rapor uygulamada yeniden açılıp bulguları karantinaya alınabilir, iki tarama karşılaştırılabilir. Bulgular nedenine göre süzülüp topluca seçilebilir.
 
 ### Güncelleme
 Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: ClamAV imzaları, YARA-Forge kuralları ve IP listeleri. Bunlara ek olarak:
@@ -66,7 +66,7 @@ Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: C
 
 ## Güvenlik önlemleri
 - `engines\` içindeki her exe, çalıştırılmadan hemen önce Authenticode imzası ve beklenen üretici (Microsoft, Malwarebytes, Sophos, Kaspersky, ESET, Trend Micro) için yeniden kontrol edilir. Bu, MSRT yerine başka bir Microsoft aracının çalışmasını da engeller.
-- Başlatılan tüm alt süreçler (clamd, dış tarayıcılar), uygulama kapanınca kendiliğinden sonlanan bir Windows job object'ine bağlanır.
+- Başlatılan tüm alt süreçler (clamd, dış tarayıcılar), uygulama kapanınca kendiliğinden sonlanan bir Windows job object'ine bağlanır. ClamAV dosya analizinden sonra 3 dakika açık bekler (1 GB'tan fazla bellek kullanır), böylece art arda yapılan analizler imzaları yeniden yüklemez.
 - Uygulama yönetici olarak çalışır. Bağlantılar ise yönetici olmayan Explorer üzerinden açılır.
 - VirusTotal API anahtarı DPAPI ile şifrelenip saklanır.
 

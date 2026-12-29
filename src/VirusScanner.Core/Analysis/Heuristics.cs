@@ -5,6 +5,10 @@ public static class Heuristics
 {
     public const double HighEntropy = 7.2;
 
+    /// <summary>Suspicious on its own only for a disguise; "plugin.asi" or "x.tmp" needs other signs too.</summary>
+    public static HeuristicHit ExtensionHit(string path, string? reason) =>
+        new("EXT_MISMATCH", FileFacts.IsDisguised(path) ? 3 : 1, "uzantı uyuşmazlığı: " + reason);
+
     public static IReadOnlyList<HeuristicHit> ForFile(FileFacts f, PeInfo? pe, SignatureInfo? sig, ContainerInfo? c)
     {
         var hits = new List<HeuristicHit>();
@@ -14,7 +18,7 @@ public static class Heuristics
             if (pe.Sections.Any(s => s.Executable && s.Entropy >= HighEntropy)) hits.Add(new("HIGH_ENTROPY", 1, "yüksek entropi (paketlenmiş/şifrelenmiş kod)"));
             if (pe.SuspiciousImports.Count >= 2) hits.Add(new("SUSPICIOUS_IMPORTS", 1, "şüpheli API: " + string.Join(", ", pe.SuspiciousImports)));
         }
-        if (f.ExtensionMismatch) hits.Add(new("EXT_MISMATCH", 3, "uzantı uyuşmazlığı: " + f.MismatchReason));
+        if (f.ExtensionMismatch) hits.Add(ExtensionHit(f.Path, f.MismatchReason));
         if (c != null)
         {
             if (c.HasMacros) hits.Add(new("OFFICE_MACRO", 1, "Office makrosu"));

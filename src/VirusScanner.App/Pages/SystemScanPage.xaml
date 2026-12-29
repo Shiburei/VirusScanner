@@ -10,7 +10,25 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="Sistem Taraması" Style="{StaticResource PageTitle}" />
-            <Grid>
+            <DockPanel LastChildFill="False">
+                <Button Command="{Binding ToggleSettingsCommand}" Padding="10,3" Margin="0,0,12,0" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Content" Value="Ayarları değiştir" />
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Style.Triggers><DataTrigger Binding="{Binding SettingsOpen}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <TextBlock Text="{Binding SettingsSummary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding SettingsSummary}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers><DataTrigger Binding="{Binding SettingsOpen}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </DockPanel>
+            <Grid Visibility="{Binding SettingsOpen, Converter={StaticResource BoolToVis}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="*" />
@@ -71,7 +89,7 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
             <WrapPanel>
-                <Button Content="Taramayı başlat" Command="{Binding StartCommand}" Padding="16,6" Margin="0,0,8,0" FontWeight="SemiBold"
+                <Button Content="Taramayı başlat" Style="{DynamicResource AccentButtonStyle}" Command="{Binding StartCommand}" Padding="16,6" Margin="0,0,8,0" FontWeight="SemiBold"
                         IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}" />
                 <Button Command="{Binding PauseResumeCommand}" Padding="16,6" Margin="0,0,8,0" IsEnabled="{Binding IsRunning}">
                     <Button.Style>
@@ -83,7 +101,10 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Button Content="İptal" Command="{Binding CancelCommand}" Padding="16,6" IsEnabled="{Binding IsRunning}" />
+                <Button Content="İptal" Command="{Binding CancelCommand}" Padding="16,6" Margin="0,0,8,0" IsEnabled="{Binding IsRunning}" />
+                <Button Content="{Binding RescanText}" Command="{Binding RescanCommand}" Padding="16,6" IsEnabled="{Binding IsRunning, Converter={StaticResource InverseBool}}"
+                        Visibility="{Binding RescanText, Converter={StaticResource NullToCollapsed}}"
+                        ToolTip="ClamAV'ın süre sınırına takılan dosyaları daha uzun süreyle yeniden tarar. Çok dosyada yarım saatten uzun sürebilir; istediğin an durdurabilirsin." />
             </WrapPanel>
             <StackPanel Margin="0,10,0,0">
                 <DockPanel>
@@ -114,17 +135,34 @@
             <TabItem Header="Bulgular">
                 <DockPanel Margin="4">
                     <WrapPanel DockPanel.Dock="Top" Margin="0,4,0,8">
+                        <Button Content="Tümünü seç / bırak" Command="{Binding ToggleSelectionCommand}" Padding="10,3" Margin="0,0,6,6" />
                         <Button Content="Karantinaya al" Command="{Binding QuarantineSelectedCommand}" Padding="10,3" Margin="0,0,6,6" />
                         <Button Content="Süreci sonlandır ve karantinaya al" Command="{Binding KillAndQuarantineSelectedCommand}" Padding="10,3" Margin="0,0,6,6" />
                         <Button Content="Yanlış pozitif" Command="{Binding MarkFalsePositiveCommand}" Padding="10,3" Margin="0,0,6,6" />
                         <Button Content="VirusTotal'da sor" Command="{Binding AskVirusTotalCommand}" Padding="10,3" Margin="0,0,6,6" />
                         <Button Content="HTML raporu aç" Command="{Binding OpenReportCommand}" Padding="10,3" Margin="0,0,6,6" />
                     </WrapPanel>
-                    <DataGrid ItemsSource="{Binding Results}" VirtualizingPanel.ScrollUnit="Pixel" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                    <!-- A filter, not DataGrid groups: with groups WPF shrinks the columns and freezes on thousands of findings -->
+                    <ListBox DockPanel.Dock="Top" ItemsSource="{Binding Causes}" SelectedItem="{Binding Cause}" ItemContainerStyle="{StaticResource NavItem}" Margin="0,0,0,6" Padding="0"
+                             Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Nedene göre süz"
+                             Visibility="{Binding HasCauses, Converter={StaticResource BoolToVis}}">
+                        <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate><DataTemplate><TextBlock><Run Text="{Binding Name, Mode=OneWay}" />  <Run Text="{Binding Count, Mode=OneWay}" /></TextBlock></DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                    <DataGrid ItemsSource="{Binding Results}" VirtualizingPanel.ScrollUnit="Pixel" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn CellTemplate="{StaticResource SelectCell}" />
                             <DataGridTextColumn Header="Karar" Binding="{Binding Item.Verdict, Converter={StaticResource VerdictText}}" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Dosya" Binding="{Binding Item.Path}" IsReadOnly="True" Width="2*" />
+                            <DataGridTemplateColumn Header="Dosya" SortMemberPath="Item.Path" ClipboardContentBinding="{Binding Item.Path}" Width="3*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel ToolTip="{Binding Item.Path}">
+                                            <TextBlock Text="{Binding Item.Path, Converter={StaticResource PathPart}}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Item.Path, Converter={StaticResource PathPart}, ConverterParameter=dir}" FontSize="11" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="Gerekçe" Width="3*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -184,10 +222,10 @@
                     <DataGrid ItemsSource="{Binding Persistence}" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn CellTemplate="{StaticResource SelectCell}" />
-                            <DataGridTextColumn Header="Tür" Binding="{Binding Item.Kind}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Tür" Binding="{Binding Item.Kind, Converter={StaticResource Label}}" IsReadOnly="True" />
                             <DataGridTextColumn Header="Ad" Binding="{Binding Item.Name}" IsReadOnly="True" Width="*" />
                             <DataGridTextColumn Header="Komut" Binding="{Binding Item.Command}" IsReadOnly="True" Width="2*" />
-                            <DataGridTextColumn Header="İmza" Binding="{Binding Item.Signature.Status}" IsReadOnly="True" />
+                            <DataGridTextColumn Header="İmza" Binding="{Binding Item.Signature.Status, Converter={StaticResource Label}}" IsReadOnly="True" />
                             <DataGridTextColumn Header="İmzalayan" Binding="{Binding Item.Signature.Signer}" IsReadOnly="True" Width="*" />
                             <DataGridTextColumn Header="Durum" Binding="{Binding Note}" IsReadOnly="True" Width="*" />
                         </DataGrid.Columns>
@@ -198,7 +236,7 @@
                 <DataGrid ItemsSource="{Binding EngineRuns}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" Margin="4">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Motor" Binding="{Binding Engine}" />
-                        <DataGridTextColumn Header="Durum" Binding="{Binding Status}" />
+                        <DataGridTextColumn Header="Durum" Binding="{Binding Status, Converter={StaticResource Label}}" />
                         <DataGridTextColumn Header="Tespit" Binding="{Binding Detections.Count}" />
                         <DataGridTextColumn Header="Not" Binding="{Binding Error}" Width="*" />
                         <DataGridTextColumn Header="Log" Binding="{Binding LogPath}" Width="*" />

@@ -70,9 +70,9 @@ public class ContainerInspectorTests
         using var t = TestUtil.TempDir();
         MakeZip(t.File("a.zip"), "../../evil.exe", "ok/inner.txt");
         var dest = Path.Combine(t.Path, "out");
-        var files = ContainerInspector.ExtractForScan(t.File("a.zip"), dest);
+        var (files, _) = ContainerInspector.ExtractForScan(t.File("a.zip"), dest);
         Assert.Equal(2, files.Count);
-        Assert.All(files, f => Assert.StartsWith(dest + Path.DirectorySeparatorChar, f));
+        Assert.All(files, f => Assert.StartsWith(dest + Path.DirectorySeparatorChar, f.Path));
         Assert.False(File.Exists(Path.Combine(t.Path, "evil.exe")));
     }
 
@@ -82,5 +82,30 @@ public class ContainerInspectorTests
         using var t = TestUtil.TempDir();
         File.WriteAllText(t.File("a.txt"), "x");
         Assert.Null(ContainerInspector.Inspect(t.File("a.txt"), "unknown"));
+    }
+
+    [Fact]
+    public void ExtractForScan_NamesWindowsDoesNotAllow_AreStillExtracted()
+    {
+        using var t = TestUtil.TempDir();
+        var longName = new string('x', 300) + ".exe";
+        MakeZip(t.File("a.zip"), "a|b?.txt", longName, "ok.txt");
+        var (files, skipped) = ContainerInspector.ExtractForScan(t.File("a.zip"), t.File("out"));
+        Assert.Equal(["a|b?.txt", longName, "ok.txt"], files.Select(f => f.Name));
+        Assert.All(files, f => Assert.True(File.Exists(f.Path)));
+        Assert.EndsWith(".exe", files[1].Path);
+        Assert.Empty(skipped);
+    }
+
+    [Fact]
+    public void ExtractForScan_StopsAtTheLimits_AndSaysWhatItSkipped()
+    {
+        using var t = TestUtil.TempDir();
+        MakeZip(t.File("a.zip"), "1.txt", "a-much-longer-name.txt", "2.txt", "3.txt"); // 10, 27, 10 and 10 bytes
+        var (files, skipped) = ContainerInspector.ExtractForScan(t.File("a.zip"), t.File("out"), maxEntryBytes: 15, maxTotalBytes: 25);
+        Assert.Equal(["1.txt", "2.txt"], files.Select(f => f.Name));
+        Assert.Equal(2, skipped.Count);
+        Assert.StartsWith("a-much-longer-name.txt (", skipped[0]);
+        Assert.Equal("3.txt (arşiv çok büyük)", skipped[1]);
     }
 }

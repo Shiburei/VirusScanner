@@ -15,6 +15,7 @@ public sealed class CleanCache
     readonly string _file;
     readonly TimeProvider _time;
     readonly ConcurrentDictionary<UInt128, long> _scannedAt = new(); // first 128 bits of SHA-256 -> unix seconds of the scan, negative when it gave up
+    readonly Lock _saving = new();
     int _hits;
 
     public int Hits => _hits;
@@ -58,7 +59,7 @@ public sealed class CleanCache
 
     public void Save()
     {
-        try
+        lock (_saving) try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             using (var w = new BinaryWriter(File.Create(_file + ".tmp")))

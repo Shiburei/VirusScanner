@@ -9,7 +9,7 @@ Tarih: 2026-11-18. Kararlar grilling oturumunda S1–S24 olarak alındı; numara
 - Klasör düzeni: `VirusScanner\` kökünde `VirusScanner.exe`, `engines\`, `rules\`, `quarantine\`, `reports\`; kaynak `src\`. (S17)
 
 ## Motorlar (hibrit, S1, S11)
-- CLI ile entegre: ClamAV (`clamd` sadece tarama süresince açık), YARA + YARA-Forge kuralları, MSRT, AdwCleaner, HitmanPro, KVRT. Her taramada onay kutularıyla seçilir.
+- CLI ile entegre: ClamAV (`clamd` sadece tarama süresince açık; dosya analizinden sonra en çok 3 dakika daha bekler, sonraki analiz imzaları yeniden yüklemesin), YARA + YARA-Forge kuralları, MSRT, AdwCleaner, HitmanPro, KVRT. Her taramada onay kutularıyla seçilir.
 - Sadece başlatma düğmesi: ESET Online Scanner, Housecall.
 - Kullanıcının 5 tarayıcısı ve KVRT `engines\` içine kopyalanır, orijinallere dokunulmaz; ClamAV/YARA/nmap kurulu yerlerinden bulunur. Dış tarayıcılar exe'ye gömülmez. (S8, S17)
 
@@ -43,6 +43,8 @@ Tarih: 2026-11-18. Kararlar grilling oturumunda S1–S24 olarak alındı; numara
 ## Karar mantığı (S20, S21)
 - Zararlı: ClamAV, MSRT, KVRT, HitmanPro veya AdwCleaner tespiti; ya da VirusTotal ≥ 5 motor.
 - Şüpheli: VirusTotal 1–4 motor; YARA eşleşmesi; ya da sezgiseller (imzasız + yüksek entropi + şüpheli API'ler birleşimi, uzantı uyuşmazlığı, Temp/AppData'dan başlangıçta çalışan imzasız exe).
+- Uzantı uyuşmazlığı: belge/resim/arşiv kılığındaki program 3 puan, diğer uzantılar (.asi, .tmp, .sfx) 1 puan. Çift uzantılı .lnk yalnızca gerçek bir kısayolsa sayılır.
+- VirusTotal'da ≥ 50 motor "bulunamadı" derse (0 zararlı, 0 şüpheli) YARA ve sezgisel şüphe düşer; kesin motor tespiti düşmez.
 - Temiz: hiçbiri.
 - Rapor her zaman gerekçeyi yazar. İmzalı dosyalar atlanmaz, sadece sezgisel puanı düşer.
 - Klasör/hash hariç tutma listesi; "yanlış pozitif" işaretlenen dosyanın hash'i eklenir.

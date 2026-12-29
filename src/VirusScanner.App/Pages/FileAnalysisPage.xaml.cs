@@ -16,6 +16,7 @@ public partial class FileAnalysisPage : UserControl
     }
 
     public Task AnalyzeAsync(string path) => _vm.AnalyzeAsync(path);
+    public bool OpenSaved(Core.Analysis.FileReport report, string jsonPath) => _vm.OpenSaved(report, jsonPath);
 
     // Works when not elevated (debugging); the elevated window receives drops via WM_DROPFILES in MainWindow.
     void OnDragOver(object sender, DragEventArgs e)

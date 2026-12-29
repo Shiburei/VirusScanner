@@ -11,6 +11,8 @@
             <local:InverseBoolConverter x:Key="InverseBool" />
             <local:VerdictBrushConverter x:Key="VerdictBrush" />
             <local:VerdictTextConverter x:Key="VerdictText" />
+            <local:LabelConverter x:Key="Label" />
+            <local:PathPartConverter x:Key="PathPart" />
 
             <!-- Brand accent: the logo's purple (#4F46E5) replaces the Windows accent blue in this app only.
                  Fluent picks lighter shades in the dark theme and darker ones in the light theme. -->
@@ -39,6 +41,13 @@
             <Style x:Key="Muted" TargetType="TextBlock">
                 <Setter Property="Opacity" Value="0.7" />
                 <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <!-- Stands where a table would be while there is nothing to list -->
+            <Style x:Key="EmptyNote" TargetType="TextBlock" BasedOn="{StaticResource Muted}">
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="TextAlignment" Value="Center" />
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="24,72,24,0" />
             </Style>
             <Style x:Key="Mono" TargetType="TextBox">
                 <Setter Property="FontFamily" Value="Consolas" />

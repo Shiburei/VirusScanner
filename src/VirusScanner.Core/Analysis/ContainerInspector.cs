@@ -52,31 +52,32 @@ public static class ContainerInspector
     }
 
     /// <summary>Extracts depth-1 entries for scanning. Names are flattened (zip-slip safe) and prefixed with their index.</summary>
-    public static IReadOnlyList<string> ExtractForScan(string zipPath, string destDir, long maxEntryBytes = 50_000_000)
+    /// <returns>Files: the extracted copy and its original name. Skipped: "name (why)" for every entry that was not extracted.</returns>
+    public static (IReadOnlyList<(string Path, string Name)> Files, IReadOnlyList<string> Skipped) ExtractForScan(string zipPath, string destDir,
+        long maxEntryBytes = 50_000_000, long maxTotalBytes = 1_000_000_000)
     {
         Directory.CreateDirectory(destDir);
         var root = Path.GetFullPath(destDir) + Path.DirectorySeparatorChar;
-        var result = new List<string>();
+        var files = new List<(string, string)>();
+        var skipped = new List<string>();
+        long total = 0;
         using var z = ZipFile.OpenRead(zipPath);
         int i = 0;
         foreach (var e in z.Entries)
         {
             var name = Path.GetFileName(e.FullName.Replace('\\', '/').Split('/').Last());
-            if (name.Length == 0 || e.IsEncrypted || e.Length > maxEntryBytes) continue;
-            var target = Path.GetFullPath(Path.Combine(root, $"{i++}_{name}"));
+            if (name.Length == 0) continue;
+            var why = e.IsEncrypted ? "şifreli" : e.Length > maxEntryBytes ? $"{maxEntryBytes / 1_000_000} MB üstü" : total + e.Length > maxTotalBytes ? "arşiv çok büyük" : null;
+            if (why != null) { skipped.Add($"{name} ({why})"); continue; }
+            // Archives made on other systems can hold names Windows does not allow; the end is kept because the extension matters.
+            var safe = string.Join('_', name.Split(Path.GetInvalidFileNameChars()));
+            var target = Path.GetFullPath(Path.Combine(root, $"{i++}_{(safe.Length > 150 ? safe[^150..] : safe)}"));
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
-            try { e.ExtractToFile(target, overwrite: true); result.Add(target); }
-            catch (InvalidDataException) { /* unsupported compression: skip entry */ }
+            try { e.ExtractToFile(target, overwrite: true); files.Add((target, name)); total += e.Length; }
+            catch (InvalidDataException) { skipped.Add($"{name} (desteklenmeyen sıkıştırma)"); }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { skipped.Add($"{name} ({x.Message})"); }
         }
-        return result;
-    }
-
-    /// <summary>Original entry name of a file produced by ExtractForScan.</summary>
-    public static string EntryNameOf(string extracted)
-    {
-        var n = Path.GetFileName(extracted);
-        var us = n.IndexOf('_');
-        return us > 0 ? n[(us + 1)..] : n;
+        return (files, skipped);
     }
 
     static int Count(string text, string token)

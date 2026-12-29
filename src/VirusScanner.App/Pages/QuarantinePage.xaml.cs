@@ -17,6 +17,8 @@ public partial class QuarantinePage : UserControl
 
     void Refresh() => Grid.ItemsSource = _q.List();
 
+    void SelectionChanged(object sender, SelectionChangedEventArgs e) => RestoreBtn.IsEnabled = DeleteBtn.IsEnabled = Grid.SelectedItems.Count > 0;
+
     List<QuarantineItem> Selected() => Grid.SelectedItems.Cast<QuarantineItem>().ToList();
 
     async void Restore(object sender, RoutedEventArgs e)

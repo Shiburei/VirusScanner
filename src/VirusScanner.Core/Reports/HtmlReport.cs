@@ -49,6 +49,7 @@ public static class HtmlReport
         var threats = r.Results.Where(x => x.Verdict != Verdict.Clean).OrderByDescending(x => x.Verdict).ToList();
         if (r.Kind != ScanKind.File)
         {
+            if (ScanHistory.Unfinished(r) is { } warning) sb.Append($"<div class=\"card warn\">{E(warning)}</div>");
             sb.Append($"<h2>Tehditler ({threats.Count})</h2>");
             if (threats.Count == 0) sb.Append("<div class=\"card ok\">Tehdit bulunmadı.</div>");
             else ResultsTable(sb, threats);
@@ -58,7 +59,7 @@ public static class HtmlReport
         {
             sb.Append("<h2>Motorlar</h2><table><tr><th>Motor</th><th>Durum</th><th>Tespit</th><th>Not</th></tr>");
             foreach (var e in r.EngineRuns)
-                sb.Append($"<tr><td>{E(e.Engine)}</td><td>{E(e.Status.ToString())}</td><td>{e.Detections.Count}</td><td>{E(e.Error ?? e.LogPath)}</td></tr>");
+                sb.Append($"<tr><td>{E(e.Engine)}</td><td>{E(Labels.Text(e.Status))}</td><td>{e.Detections.Count}</td><td>{E(e.Error ?? e.LogPath)}</td></tr>");
             sb.Append("</table>");
         }
 
@@ -79,8 +80,8 @@ public static class HtmlReport
             sb.Append($"<h2>Başlangıçta çalışanlar ({r.Persistence.Count})</h2><table><tr><th>Tür</th><th>Ad</th><th>Komut</th><th>İmza</th></tr>");
             foreach (var p in r.Persistence.OrderBy(p => p.Signature?.Status == SignatureStatus.Valid).ThenBy(p => p.Kind))
             {
-                var sig = p.Signature is null ? "—" : p.Signature.Status == SignatureStatus.Valid ? $"✓ {p.Signature.Signer}" : p.Signature.Status.ToString();
-                sb.Append($"<tr><td>{E(p.Kind.ToString())}</td><td>{E(p.Name)}<div class=\"muted\"><code>{E(p.Location)}</code></div></td><td><code>{E(p.Command)}</code></td><td>{E(sig)}</td></tr>");
+                var sig = p.Signature is null ? "—" : p.Signature.Status == SignatureStatus.Valid ? $"✓ {p.Signature.Signer}" : Labels.Text(p.Signature.Status);
+                sb.Append($"<tr><td>{E(Labels.Text(p.Kind))}</td><td>{E(p.Name)}<div class=\"muted\"><code>{E(p.Location)}</code></div></td><td><code>{E(p.Command)}</code></td><td>{E(sig)}</td></tr>");
             }
             sb.Append("</table>");
         }
@@ -114,7 +115,7 @@ public static class HtmlReport
           .Append($"<tr><th>MD5</th><td><code>{x.Md5}</code></td></tr><tr><th>SHA1</th><td><code>{x.Sha1}</code></td></tr><tr><th>SHA256</th><td><code>{x.Sha256}</code></td></tr></table>");
 
         if (f.Signature is { } s)
-            sb.Append($"<h2>İmza</h2><div class=\"card\">{E(s.Status.ToString())}{(s.CatalogSigned ? " (katalog)" : "")} — {E(s.Signer ?? "imzalayan yok")}</div>");
+            sb.Append($"<h2>İmza</h2><div class=\"card\">{E(Labels.Text(s.Status))}{(s.CatalogSigned ? " (katalog)" : "")} — {E(s.Signer ?? "imzalayan yok")}</div>");
 
         if (f.Pe is { } pe)
         {
@@ -149,7 +150,7 @@ public static class HtmlReport
 
         sb.Append("<h2>Motorlar</h2><table><tr><th>Motor</th><th>Sonuç</th></tr>");
         foreach (var e in f.Engines)
-            sb.Append($"<tr><td>{E(e.Engine)}</td><td>{(e.Status != EngineStatus.Ok ? E(e.Error ?? e.Status.ToString()) : e.Detections.Count == 0 ? (e.Error is { } note ? E(note) : "<span class=\"ok\">temiz</span>") : $"<span class=\"bad\">{E(string.Join(", ", e.Detections.Select(d => d.ThreatName)))}</span>")}</td></tr>");
+            sb.Append($"<tr><td>{E(e.Engine)}</td><td>{(e.Status != EngineStatus.Ok ? E(e.Error ?? Labels.Text(e.Status)) : e.Detections.Count == 0 ? (e.Error is { } note ? E(note) : "<span class=\"ok\">temiz</span>") : $"<span class=\"bad\">{E(string.Join(", ", e.Detections.Select(d => d.ThreatName)))}</span>")}</td></tr>");
         sb.Append("</table>");
 
         if (f.Vt is { } vt)

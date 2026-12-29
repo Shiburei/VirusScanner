@@ -137,6 +137,58 @@ public class SystemScannerReviewFixTests
         Assert.Equal(Verdict.Suspicious, r.Verdict);
         Assert.Contains(r.Heuristics, h => h.Code == "EXT_MISMATCH");
     }
+
+    [Fact]
+    public async Task ProgramWithAnUnusualExtension_AloneIsNotSuspicious()
+    {
+        using var t = TestUtil.TempDir();
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllBytes(Path.Combine(root, "plugin.asi"), [(byte)'M', (byte)'Z', 0, 0, 1, 2, 3]);
+        var report = await Scanner(new AppPaths(t.File("app")), [new FakeEngine()]).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Empty(report.Results);
+    }
+
+    [Fact]
+    public async Task ClamdTempFolder_IsNotScanned()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var tmp = Directory.CreateDirectory(Path.Combine(ClamAvEngine.TempRoot(p), "x")).FullName;
+        File.WriteAllText(Path.Combine(tmp, "bad.tmp"), "x");
+        var engine = new FakeEngine();
+        await Scanner(p, [engine]).RunAsync(Custom(p.Data), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.DoesNotContain(engine.Seen, f => f.StartsWith(tmp));
+    }
+
+    sealed class Outside(string target) : ISystemScanner
+    {
+        public string Name => "AdwCleaner";
+        public bool IsAvailable(AppPaths p) => true;
+        public Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct) =>
+            Task.FromResult(new EngineRun(Name, EngineStatus.Ok, [new(Name, target, "PUP.X", true), new(Name, @"HKLM\Software\X", "PUP.Y", true)], null, null));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("hash")]
+    [InlineData("path")]
+    public async Task ExcludedFile_IsNotReported_ByTheAutostartCheckOrAnOutsideScanner(string? how)
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        var file = Path.Combine(root, "tool.exe"); // unsigned and started from Temp: suspicious without any engine
+        File.WriteAllText(file, "x");
+        var ex = new Exclusions(p);
+        if (how == "hash") ex.AddHash(Analysis.FileFacts.Sha256Of(file));
+        if (how == "path") ex.AddPath(file);
+        var entry = new PersistenceEntry(PersistenceKind.RunKey, "r", "tool", file, file, null);
+        async Task<List<string>> Found(params ISystemScanner[] outside) =>
+            (await new SystemScanner(p, ex, (_, _) => Task.FromResult(new FileEngineSet([new FakeEngine()], [])), outside, null, () => [entry], () => [file])
+                .RunAsync(new(ScanKind.Custom, root, new HashSet<string> { "AdwCleaner" }), NoProgress, new PauseGate(), CancellationToken.None)).Results.Select(r => r.Path).Order().ToList();
+        Assert.Equal(how is null ? [file] : [], await Found());
+        Assert.Equal(how is null ? [file, @"HKLM\Software\X"] : [@"HKLM\Software\X"], await Found(new Outside(file)));
+    }
 }
 
 public class ExclusionsTests
@@ -302,8 +354,9 @@ public class ScanSpeedTests
     sealed class FakeOutside(string name, Func<Task> run) : ISystemScanner
     {
         public string Name => name;
+        public IReadOnlyList<Detection> Finds { get; init; } = [];
         public bool IsAvailable(AppPaths p) => true;
-        public async Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct) { await run(); return new(name, EngineStatus.Ok, [], null, null); }
+        public async Task<EngineRun> RunAsync(AppPaths p, ScanKind kind, CancellationToken ct) { await run(); return new(name, EngineStatus.Ok, Finds, null, null); }
     }
 
     [Fact]
@@ -388,6 +441,56 @@ public class ScanSpeedTests
         var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([], [])), outside, null, () => [], () => []);
         var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string> { "A", "Broken", "B" }), NoProgress, new PauseGate(), CancellationToken.None);
         Assert.Equal([("A", EngineStatus.Ok), ("Broken", EngineStatus.Failed), ("B", EngineStatus.Ok)], r.EngineRuns.Where(e => e.Engine != "VirusTotal").Select(e => (e.Engine, e.Status)));
+    }
+
+    [Fact]
+    public async Task OutsideScanner_RunsWhileFilesAreScanned_AndNeverReportsClamdCopies()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllText(Path.Combine(root, "a.txt"), "x");
+        using var outsideStarted = new ManualResetEventSlim();
+        var met = false;
+        var files = new FakeEngine(_ => met = outsideStarted.Wait(TimeSpan.FromSeconds(20)));
+        var copy = Path.Combine(ClamAvEngine.TempRoot(p), "x", "copy.exe");
+        var tool = new FakeOutside("A", () => { outsideStarted.Set(); return Task.CompletedTask; }) { Finds = [new("A", copy, "Test.Bad", true), new("A", "MSRT", "Test.Bad", true)] };
+        var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([files], [])), [tool], null, () => [], () => []);
+        var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string> { "A" }), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.True(met);
+        Assert.Equal("MSRT", Assert.Single(r.Results).Path);
+    }
+
+    [Fact]
+    public async Task ManyArchives_DoNotHoldUpTheOtherFiles()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        var zips = Math.Max(8, Environment.ProcessorCount) * 2; // more than there are batches at once
+        for (int i = 0; i < zips; i++) File.WriteAllText(Path.Combine(root, $"a{i:000}.jar"), $"PK{i}");
+        File.WriteAllText(Path.Combine(root, "z.txt"), "x");
+        using var otherSeen = new ManualResetEventSlim();
+        var waitedInVain = false;
+        var e = new FakeEngine(f => { if (f[0].EndsWith("z.txt")) otherSeen.Set(); else if (!otherSeen.Wait(TimeSpan.FromSeconds(10))) waitedInVain = true; });
+        var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([e], [])), [], null, () => [], () => []) { BatchSize = 1 };
+        var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string>()), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.False(waitedInVain);
+        Assert.Equal(zips + 1, r.Stats.FilesScanned);
+    }
+
+    [Fact]
+    public async Task Cancel_StopsTheOutsideScannerToo()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllText(Path.Combine(root, "a.txt"), "x");
+        using var cts = new CancellationTokenSource();
+        var tool = new FakeOutside("A", () => { cts.Cancel(); return Task.Delay(Timeout.Infinite, cts.Token); });
+        var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([new FakeEngine()], [])), [tool], null, () => [], () => []);
+        var r = await s.RunAsync(new(ScanKind.Custom, root, new HashSet<string> { "A" }), NoProgress, new PauseGate(), cts.Token).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.True(r.Cancelled);
     }
 
     [Fact]

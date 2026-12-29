@@ -94,4 +94,56 @@ public class ClamAvEngineTests(ClamFixture fx) : IClassFixture<ClamFixture>
         await e.DisposeAsync();
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(pid));
     }
+
+    [Fact]
+    public async Task Clamd_KeepsItsTempFilesOutOfTheUsersTemp_AndDeletesThem()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        await using (var e = await ClamAvEngine.StartAsync(p, EngineLocator.ClamAvDir()!, CancellationToken.None))
+        {
+            Assert.Contains("TemporaryDirectory " + ClamAvEngine.TempRoot(p), File.ReadAllText(Path.Combine(p.Data, "clamd.conf")));
+            var mine = Assert.Single(Directory.GetDirectories(ClamAvEngine.TempRoot(p)));
+            var wrote = false;
+            using var w = new FileSystemWatcher(mine) { IncludeSubdirectories = true, EnableRaisingEvents = true };
+            w.Created += (_, _) => Volatile.Write(ref wrote, true);
+            await e.ScanFilesAsync([@"C:\Windows\System32\cmd.exe"], CancellationToken.None);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref wrote), 5000), "clamd did not use its own temp folder");
+        }
+        Assert.Empty(Directory.GetDirectories(ClamAvEngine.TempRoot(p)));
+    }
+
+    [Fact]
+    public async Task CancelDuringStart_StopsClamd()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        using var cts = new CancellationTokenSource();
+        var start = ClamAvEngine.StartAsync(p, EngineLocator.ClamAvDir()!, cts.Token);
+        var log = Path.Combine(p.Logs, "clamd.log");
+        Assert.True(SpinWait.SpinUntil(() => File.Exists(log), 20_000));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+        File.Delete(log); // fails while a clamd still has it open
+        Assert.Empty(Directory.GetDirectories(ClamAvEngine.TempRoot(p)));
+    }
+}
+
+public class ClamAvConnectTests
+{
+    [Fact]
+    public async Task Connect_TriesAgain_WhenTheFirstAttemptFails()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(() => new System.Net.Sockets.TcpClient().ConnectAsync(System.Net.IPAddress.Loopback, port));
+        var connect = ClamAvEngine.ConnectAsync(port, CancellationToken.None);
+        await Task.Delay(2500); // Windows itself keeps trying a refused loopback port for about two seconds
+        l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port); // the old one would pick a new port
+        l.Start();
+        try { using var c = await connect; Assert.True(c.Connected); }
+        finally { l.Stop(); }
+    }
 }
