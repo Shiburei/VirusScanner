@@ -11,6 +11,8 @@
             <local:InverseBoolConverter x:Key="InverseBool" />
             <local:VerdictBrushConverter x:Key="VerdictBrush" />
             <local:VerdictTextConverter x:Key="VerdictText" />
+            <local:LabelConverter x:Key="Label" />
+            <local:PathPartConverter x:Key="PathPart" />
 
             <!-- Brand accent: the logo's purple (#4F46E5) replaces the Windows accent blue in this app only.
                  Fluent picks lighter shades in the dark theme and darker ones in the light theme. -->

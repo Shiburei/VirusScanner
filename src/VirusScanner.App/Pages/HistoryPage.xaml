@@ -11,6 +11,7 @@
             <TextBlock Text="Geçmiş" Style="{StaticResource PageTitle}" />
             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                 <Button Content="Raporu aç" Click="Open" Padding="12,4" Margin="0,0,8,0" />
+                <Button Content="HTML olarak aç" Click="OpenHtml" Padding="12,4" Margin="0,0,8,0" />
                 <Button Content="Seçili iki raporu karşılaştır" Click="Compare" Padding="12,4" />
                 <TextBlock x:Name="Status" Style="{StaticResource Muted}" Margin="12,4,0,0" />
             </StackPanel>
@@ -19,8 +20,10 @@
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Tarih" Binding="{Binding StartedAt, StringFormat=dd.MM.yyyy HH:mm}" />
                 <DataGridTextColumn Header="Tür" Binding="{Binding KindText}" />
+                <DataGridTextColumn Header="Süre" Binding="{Binding Duration, StringFormat={}{0:hh\\:mm\\:ss}}" />
+                <DataGridTextColumn Header="Taranan dosya" Binding="{Binding FilesScanned, StringFormat=N0}" />
                 <DataGridTextColumn Header="Bulgu" Binding="{Binding ThreatCount}" />
-                <DataGridTextColumn Header="Dosya" Binding="{Binding JsonPath}" Width="*" />
+                <DataGridTextColumn Header="Durum" Binding="{Binding State}" Width="*" />
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel x:Name="DiffPanel" Grid.Row="2" Visibility="Collapsed" Margin="0,12,0,0">

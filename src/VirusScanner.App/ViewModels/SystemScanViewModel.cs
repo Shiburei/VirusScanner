@@ -22,6 +22,9 @@ public sealed partial class Selectable<T>(T item) : ObservableObject
     [ObservableProperty] string? _note;
 }
 
+/// <param name="Cause">Null shows every finding.</param>
+public sealed record CauseFilter(string Name, int Count, string? Cause);
+
 public sealed partial class EngineChoice(string name, bool available, string hint, bool isChecked) : ObservableObject
 {
     public string Name { get; } = name;
@@ -48,6 +51,9 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [ObservableProperty] double _percent;
     [ObservableProperty] string _percentText = "";
     [ObservableProperty] bool _isIndeterminate = true;
+    /// <summary>Profile and engines take half the window, so they fold into <see cref="SettingsSummary"/> once there is something else to show.</summary>
+    [ObservableProperty] bool _settingsOpen = true;
+    [ObservableProperty] string _settingsSummary = "";
 
     ScanProgress? _last;
     DateTime _stepStart;
@@ -56,6 +62,10 @@ public sealed partial class SystemScanViewModel : ObservableObject
 
     public ObservableCollection<EngineChoice> Engines { get; } = [];
     public ObservableCollection<Selectable<TargetResult>> Results { get; } = [];
+    /// <summary>Filters for the findings, one per cause; empty when all have the same cause.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCauses))] IReadOnlyList<CauseFilter> _causes = [];
+    [ObservableProperty] CauseFilter? _cause;
+    public bool HasCauses => Causes.Count > 0;
     public ObservableCollection<Selectable<PersistenceEntry>> Persistence { get; } = [];
     public ObservableCollection<EngineRun> EngineRuns { get; } = [];
     public ObservableCollection<string> Unreadable { get; } = [];
@@ -68,6 +78,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
     public SystemScanViewModel()
     {
         RefreshEngines();
+        ResultsView.Filter = r => Cause?.Cause is not { } c || Labels.Cause(((Selectable<TargetResult>)r).Item) == c;
         _tick.Tick += (_, _) => UpdateProgress(); // keeps elapsed time and ETA moving between reports
     }
 
@@ -105,16 +116,28 @@ public sealed partial class SystemScanViewModel : ObservableObject
     // The outside scanners take minutes whatever the profile, so a Flash scan leaves them out unless the user ticks them.
     partial void OnFlashChanged(bool value) => RefreshEngines();
 
-    public void RefreshEngines()
+    /// <param name="keepTicks">Only looks again at which engines are installed; what the user ticked stays.</param>
+    public void RefreshEngines(bool keepTicks = false)
     {
         var p = Services.Paths;
+        var before = keepTicks ? Engines.Where(e => e.Available).ToDictionary(e => e.Name, e => e.IsChecked) : [];
         Engines.Clear();
         Engines.Add(new("ClamAV", EngineLocator.ClamAvDir() != null, "Her zaman önerilir", true));
         Engines.Add(new("YARA", EngineLocator.YaraExe() != null && File.Exists(EngineFactory.CompiledRulesPath(p)), "Kurallar Güncelle ile indirilir", true));
         foreach (var s in ExternalScanners.All)
             Engines.Add(new(s.Name, s.IsAvailable(p), s.Name == "KVRT" ? "Kendi penceresinde çalışır, işlemleri sen onaylarsın" : "Sadece tespit modunda çalışır",
                 isChecked: !Flash && s.Name != "KVRT")); // KVRT waits for the user in its own window, so it is opt-in per scan
+        foreach (var e in Engines.Where(e => e.Available)) if (before.TryGetValue(e.Name, out var ticked)) e.IsChecked = ticked;
+        Summarize();
     }
+
+    void Summarize() => SettingsSummary = (Flash ? "Şimşek" : Full ? "Tam" : Custom ? $"Özel ({CustomPath})" : "Hızlı")
+        + " · " + string.Join(", ", Engines.Where(e => e.Available && e.IsChecked).Select(e => e.Name));
+
+    void CloseSettings() { Summarize(); SettingsOpen = false; }
+
+    [RelayCommand]
+    void ToggleSettings() { if (SettingsOpen) CloseSettings(); else SettingsOpen = true; }
 
     [RelayCommand]
     void BrowseFolder()
@@ -146,12 +169,14 @@ public sealed partial class SystemScanViewModel : ObservableObject
         var r = Services.Reports.Load(jsonPath);
         Clear();
         Show(r);
+        CloseSettings();
         ReportJsonPath = jsonPath;
         Phase = "Kayıtlı tarama"; Counter = $"{ReportInfo.Text(r.Kind)} · {r.StartedAt.ToLocalTime():dd.MM.yyyy HH:mm}"; Status = ScanHistory.Unfinished(r) is { } w ? w + " Ayrıntı 'Motorlar' sekmesinde." : "";
     }
 
     void Clear()
     {
+        Cause = null; Causes = [];
         Results.Clear(); Persistence.Clear(); EngineRuns.Clear(); Unreadable.Clear(); Report = null;
         ChangesTitle = null; Changes = [];
     }
@@ -166,6 +191,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         if (chosen.Count == 0) { Status = "En az bir motor seç."; return; }
 
         IsRunning = true; IsPaused = false; Status = "";
+        CloseSettings();
         Clear();
         _pause = new PauseGate();
         _cts = new CancellationTokenSource();
@@ -211,6 +237,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
     {
         Report = r;
         foreach (var t in r.Results) Results.Add(new(t));
+        var causes = r.Results.GroupBy(Labels.Cause).Select(g => new CauseFilter(g.Key, g.Count(), g.Key)).ToList();
+        if (causes.Count > 1) { Causes = [new("Tümü", r.Results.Count, null), .. causes]; Cause = Causes[0]; }
         foreach (var e in r.Persistence.OrderBy(e => e.Signature?.Status == SignatureStatus.Valid).ThenBy(e => e.Kind)) Persistence.Add(new(e));
         foreach (var e in r.EngineRuns) EngineRuns.Add(e);
         foreach (var u in r.Unreadable) Unreadable.Add(u);
@@ -237,8 +265,24 @@ public sealed partial class SystemScanViewModel : ObservableObject
         if (ReportJsonPath != null) Services.OpenUnelevated(Path.ChangeExtension(ReportJsonPath, ".html"));
     }
 
+    partial void OnCauseChanged(CauseFilter? value) => ResultsView.Refresh();
+
+    System.ComponentModel.ICollectionView ResultsView => System.Windows.Data.CollectionViewSource.GetDefaultView(Results);
+
+    /// <summary>Ticks and buttons only reach the findings on screen, never one the filter hides.</summary>
+    IEnumerable<Selectable<TargetResult>> Shown => ResultsView.Cast<Selectable<TargetResult>>();
+
+    /// <summary>Ticks every finding shown; when all are ticked already, clears them.</summary>
+    [RelayCommand]
+    void ToggleSelection()
+    {
+        var rows = Shown.ToList();
+        var on = rows.Any(r => !r.IsSelected);
+        foreach (var r in rows) r.IsSelected = on;
+    }
+
     List<Selectable<TargetResult>> SelectedFiles() =>
-        Results.Where(r => r.IsSelected && File.Exists(r.Item.Path)).ToList();
+        Shown.Where(r => r.IsSelected && File.Exists(r.Item.Path)).ToList();
 
     static Task<bool> Confirm(string title, string text, IEnumerable<string> items, string yes) =>
         MainWindow.Instance.AskAsync(title, text + "\n\n" + string.Join("\n", items.Take(15)) + (items.Count() > 15 ? $"\n… ve {items.Count() - 15} tane daha" : ""), yes);
@@ -277,7 +321,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [RelayCommand]
     async Task MarkFalsePositive()
     {
-        var sel = Results.Where(r => r.IsSelected && r.Item.Sha256 != null).ToList();
+        var sel = Shown.Where(r => r.IsSelected && r.Item.Sha256 != null).ToList();
         if (sel.Count == 0) return;
         if (!await Confirm("Yanlış pozitif olarak işaretlensin mi?", "Bu dosyaların hash'leri hariç tutma listesine eklenecek; sonraki taramalarda atlanacaklar.", sel.Select(s => s.Item.Path), "İşaretle")) return;
         var ex = new Exclusions(Services.Paths);
@@ -289,7 +333,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
     {
         var vt = Services.Vt();
         if (vt is null) { Status = "VirusTotal için Ayarlar'dan API anahtarı gir."; return; }
-        foreach (var s in Results.Where(r => r.IsSelected && r.Item.Sha256 != null).ToList())
+        foreach (var s in Shown.Where(r => r.IsSelected && r.Item.Sha256 != null).ToList())
         {
             s.Note = "VirusTotal'a soruluyor…";
             var r = await vt.LookupAsync(s.Item.Sha256!, CancellationToken.None);
@@ -309,7 +353,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         if (sel.Count == 0) { Status = "Kaldırmak için başlangıç listesinden öğe seç."; return; }
         if (!await Confirm("Başlangıçtan kaldırılsın mı?",
                 "Seçilen öğeler devre dışı bırakılacak (servis/görev devre dışı, kayıt değeri yedeklenip silinir, Winlogon varsayılana döner). WMI dışındakiler geri alınabilir.",
-                sel.Select(s => $"{s.Item.Kind}: {s.Item.Name} — {s.Item.Command}"), "Kaldır")) return;
+                sel.Select(s => $"{Labels.Text(s.Item.Kind)}: {s.Item.Name} — {s.Item.Command}"), "Kaldır")) return;
         var remover = new PersistenceRemover(Services.Paths);
         foreach (var s in sel)
         {

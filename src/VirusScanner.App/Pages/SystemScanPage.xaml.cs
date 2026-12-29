@@ -13,7 +13,7 @@ public partial class SystemScanPage : UserControl
     {
         InitializeComponent();
         DataContext = Vm;
-        Loaded += (_, _) => { if (!Vm.IsRunning) Vm.RefreshEngines(); };
+        Loaded += (_, _) => { if (!Vm.IsRunning) Vm.RefreshEngines(keepTicks: true); };
         Vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(Vm.Percent) or nameof(Vm.IsIndeterminate) or nameof(Vm.IsRunning) or nameof(Vm.IsPaused)) UpdateTaskbar();

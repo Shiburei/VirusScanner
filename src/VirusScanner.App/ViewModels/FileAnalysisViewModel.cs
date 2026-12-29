@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using VirusScanner.Core;
 using VirusScanner.Core.Analysis;
 using VirusScanner.Core.Engines;
+using VirusScanner.Core.Reports;
 
 namespace VirusScanner.App.ViewModels;
 
@@ -71,7 +72,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
         e.Status switch
         {
             EngineStatus.Ok => e.Detections.Count == 0 ? e.Error ?? "temiz" : string.Join(", ", e.Detections.Select(d => d.ThreatName)),
-            _ => e.Error ?? e.Status.ToString(),
+            _ => e.Error ?? Labels.Text(e.Status),
         })).ToList() ?? [];
 
     public string? VtSummary => Report?.Vt is { } vt
@@ -91,6 +92,14 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
 
     partial void OnReportChanged(FileReport? value) => OnPropertyChanged(string.Empty);
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(CanUploadVt));
+
+    /// <summary>Shows a saved analysis; false when another one is running.</summary>
+    public bool OpenSaved(FileReport report, string jsonPath)
+    {
+        if (IsBusy) return false;
+        (Report, ReportJsonPath, Status) = (report, jsonPath, "Kayıtlı analiz");
+        return true;
+    }
 
     public async Task AnalyzeAsync(string path)
     {

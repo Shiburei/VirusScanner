@@ -55,7 +55,7 @@ Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli A
 - **Karantina:** Seçtiğin dosyalar şifrelenip `quarantine\` klasörüne taşınır. Oradan geri yüklenebilir veya kalıcı silinebilir; ikisi de onay ister.
 - **Süreçler:** Çalışan zararlı bir süreç onayınla sonlandırılır. Kritik Windows süreçlerine (csrss, lsass vb.) asla dokunulmaz.
 - **Başlangıç öğeleri:** Kayıt defteri ve servis girdileri tek tek, onayla kaldırılır.
-- **Raporlar:** Her tarama HTML ve JSON olarak `reports\` klasörüne kaydedilir. Geçmiş sekmesinde iki tarama karşılaştırılabilir.
+- **Raporlar:** Her tarama HTML ve JSON olarak `reports\` klasörüne kaydedilir. Geçmiş sekmesi her taramanın süresini ve eksik kalıp kalmadığını gösterir; eski bir rapor uygulamada yeniden açılıp bulguları karantinaya alınabilir, iki tarama karşılaştırılabilir. Bulgular nedenine göre süzülüp topluca seçilebilir.
 
 ### Güncelleme
 Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: ClamAV imzaları, YARA-Forge kuralları ve IP listeleri. Bunlara ek olarak:
