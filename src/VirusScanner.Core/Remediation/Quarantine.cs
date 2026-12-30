@@ -36,28 +36,28 @@ public sealed class Quarantine(AppPaths p)
         catch (Exception e) when (e is UnauthorizedAccessException or IOException) { }
 
         var id = Guid.NewGuid();
-        File.WriteAllBytes(Blob(id), Encrypt(plain));
-        // Verify before touching the original: a quarantine that cannot be restored would be data loss.
-        var check = Convert.ToHexString(SHA256.HashData(Decrypt(File.ReadAllBytes(Blob(id))))).ToLowerInvariant();
-        if (check != sha)
+        var item = new QuarantineItem(id, path, sha, threatName, DateTimeOffset.Now, sddl, false);
+        try
         {
-            File.Delete(Blob(id));
-            throw new IOException("Karantina doğrulaması başarısız; dosyaya dokunulmadı.");
+            File.WriteAllBytes(Blob(id), Encrypt(plain));
+            // Verify and record before touching the original: a quarantine that cannot be restored would be data loss.
+            var check = Convert.ToHexString(SHA256.HashData(Decrypt(File.ReadAllBytes(Blob(id))))).ToLowerInvariant();
+            if (check != sha) throw new IOException("Karantina doğrulaması başarısız; dosyaya dokunulmadı.");
+            JsonStore.Save(Meta(id), item);
         }
+        catch { Delete(id); throw; }
 
-        bool pending = false;
         try { File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            pending = MoveFileEx(path, null, MOVEFILE_DELAY_UNTIL_REBOOT);
-            if (!pending)
+            if (!MoveFileEx(path, null, MOVEFILE_DELAY_UNTIL_REBOOT))
             {
-                File.Delete(Blob(id));
+                Delete(id);
                 throw new IOException($"Dosya silinemedi ve yeniden başlatmada silinmek üzere işaretlenemedi: {e.Message}");
             }
+            item = item with { PendingDeleteOnReboot = true };
+            JsonStore.Save(Meta(id), item);
         }
-        var item = new QuarantineItem(id, path, sha, threatName, DateTimeOffset.Now, sddl, pending);
-        JsonStore.Save(Meta(id), item);
         return item;
     }
 

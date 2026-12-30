@@ -7,6 +7,7 @@ public static class VerdictEngine
     public const int VtMaliciousMin = 5;
     /// <summary>So many VirusTotal engines must have looked at the file and found nothing before that outweighs a rule or a heuristic.</summary>
     public const int VtCleanMin = 50;
+    internal const string NothingFound = "Hiçbir motor veya sezgisel kontrol tehdit bulmadı";
 
     public static (Verdict Verdict, IReadOnlyList<string> Reasons) Evaluate(
         IReadOnlyList<Detection> detections, VtResult? vt, IReadOnlyList<HeuristicHit> heuristics, SignatureInfo? signature)
@@ -41,7 +42,7 @@ public static class VerdictEngine
             reasons.Add($"VirusTotal: 0/{vt.Total} motor zararlı dedi; bu işaretler büyük olasılıkla yanlış alarm");
         }
 
-        if (reasons.Count == 0) reasons.Add("Hiçbir motor veya sezgisel kontrol tehdit bulmadı");
+        if (reasons.Count == 0) reasons.Add(NothingFound);
         return (verdict, reasons);
     }
 }

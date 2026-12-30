@@ -52,7 +52,7 @@ public partial class MainWindow : Window
         "quarantine" => Page<QuarantinePage>("quarantine"),
         "history" => Page<HistoryPage>("history"),
         "settings" => Page<SettingsPage>("settings"),
-        _ => Page<ComingSoonPage>(tag),
+        _ => throw new ArgumentOutOfRangeException(nameof(tag), tag, null),
     };
 
     void Nav_SelectionChanged(object sender, SelectionChangedEventArgs e)

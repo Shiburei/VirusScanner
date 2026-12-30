@@ -114,7 +114,7 @@ public static class ScanHistory
     // Browser extensions are never signed, so a missing signature says nothing about them.
     static bool Unverified(PersistenceEntry e) => e.Kind != PersistenceKind.BrowserExtension && e.Signature?.Status != SignatureStatus.Valid;
 
-    static string ShortName(PersistenceEntry e) => e.Name.TrimStart('\\');
+    static string ShortName(PersistenceEntry e) => e.DisplayName.TrimStart('\\');
 
     static string Some(IEnumerable<string> names)
     {

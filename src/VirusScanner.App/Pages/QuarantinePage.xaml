@@ -18,6 +18,20 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
+        <DockPanel x:Name="RemovedPanel" DockPanel.Dock="Bottom" Margin="0,16,0,0" Visibility="Collapsed">
+            <TextBlock DockPanel.Dock="Top" Text="Kaldırılan başlangıç öğeleri" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock DockPanel.Dock="Top" Text="Başlangıç klasöründen kaldırılan dosyalar yukarıdaki karantina listesindedir. WMI öğeleri geri alınamaz." Style="{StaticResource Muted}" TextWrapping="Wrap" />
+            <Button x:Name="UndoBtn" DockPanel.Dock="Top" Content="Geri al" IsEnabled="False" Click="UndoRemoval" Padding="12,4" Margin="0,10" HorizontalAlignment="Left" />
+            <DataGrid x:Name="Removed" SelectionChanged="RemovedSelectionChanged" MaxHeight="220" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Extended">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Tarih" Binding="{Binding At, StringFormat=dd.MM.yyyy HH:mm}" />
+                    <DataGridTextColumn Header="Tür" Binding="{Binding Entry.Kind, Converter={StaticResource Label}}" />
+                    <DataGridTextColumn Header="Ad" Binding="{Binding Entry.DisplayName}" Width="*" />
+                    <DataGridTextColumn Header="Komut" Binding="{Binding Entry.Command}" Width="2*" />
+                    <DataGridTextColumn Header="Yapılan" Binding="{Binding Action}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </DockPanel>
         <DataGrid x:Name="Grid" SelectionChanged="SelectionChanged" Visibility="{Binding HasItems, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVis}}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Extended">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Tarih" Binding="{Binding QuarantinedAt, StringFormat=dd.MM.yyyy HH:mm}" />

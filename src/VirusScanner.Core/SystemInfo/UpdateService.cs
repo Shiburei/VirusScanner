@@ -41,7 +41,7 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
             progress?.Report(label + "…");
             _percent = firstRun && progress is not null ? (detail, pct) => progress.Report($"{label}{detail}… %{pct}") : null;
             try { lines.Add(await run(ct)); }
-            catch (Exception e) when (e is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException or InvalidDataException)
+            catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException or TaskCanceledException or InvalidDataException)
             {
                 if (ct.IsCancellationRequested) throw;
                 lines.Add($"{label}: başarısız ({e.Message})");
@@ -219,6 +219,6 @@ public sealed class UpdateService(AppPaths p, HttpClient http, TimeProvider? tim
             File.SetLastWriteTimeUtc(target, _time.GetUtcNow().UtcDateTime);
             return $"{label} güncellendi ({sig.Signer})";
         }
-        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 }

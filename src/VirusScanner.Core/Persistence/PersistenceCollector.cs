@@ -68,7 +68,7 @@ public sealed class PersistenceCollector(
             if (k is null) continue;
             foreach (var v in k.GetValueNames())
                 if (k.GetValue(v) is string cmd && cmd.Length > 0)
-                    list.Add(Entry(PersistenceKind.RunKey, $@"{hiveName}\{sub}", v.Length == 0 ? "(Varsayılan)" : v, cmd));
+                    list.Add(Entry(PersistenceKind.RunKey, $@"{hiveName}\{sub}", v, cmd));
         }
     }
 

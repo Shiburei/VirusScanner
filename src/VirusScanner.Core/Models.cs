@@ -31,6 +31,9 @@ public sealed record PersistenceEntry(PersistenceKind Kind, string Location, str
     string? ImagePath, SignatureInfo? Signature)
 {
     public string Key => $"{Kind}|{Location}|{Name}";
+    /// <summary>The unnamed value of a registry key has an empty <see cref="Name"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayName => Name.Length == 0 ? "(Varsayılan)" : Name;
 }
 
 public enum FindingSeverity { Info, Warning, Danger }

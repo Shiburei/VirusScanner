@@ -2,10 +2,23 @@ namespace VirusScanner.Core.Analysis;
 
 public sealed record FileReport(FileFacts Facts, SignatureInfo? Signature, PeInfo? Pe, ContainerInfo? Container,
     IReadOnlyList<TargetResult> InnerFiles, IReadOnlyList<EngineRun> Engines, IReadOnlyList<HeuristicHit> Heuristics,
-    VtResult? Vt, Verdict Verdict, IReadOnlyList<string> Reasons);
-
-public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? vt)
+    VtResult? Vt, Verdict Verdict, IReadOnlyList<string> Reasons)
 {
+    /// <summary>Engines that did not run, or did not see the whole file. The archive note is no engine: the engines still scan the archive itself.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> UnfinishedEngines =>
+        Engines.Where(e => e.Engine != FileAnalyzer.ArchiveContents && (e.Status != EngineStatus.Ok || e.Error != null)).Select(e => e.Engine).ToList();
+
+    /// <summary>Nothing was found, but not every engine looked, so this must not be shown as "clean".</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsIncomplete => Verdict == Verdict.Clean && UnfinishedEngines.Count > 0;
+}
+
+/// <param name="missing">Turkish reasons for engines that could not start; see <see cref="FileEngineSet.Missing"/>.</param>
+public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? vt, IReadOnlyList<string>? missing = null)
+{
+    internal const string ArchiveContents = "Arşiv içeriği";
+    const string IncompleteText = "Eksik kontrol edildi";
     static readonly VtResult VtDisabled = new(VtStatus.Disabled, 0, 0, 0, [], null, "VirusTotal API anahtarı girilmedi");
 
     public async Task<FileReport> AnalyzeAsync(string path, CancellationToken ct)
@@ -56,8 +69,10 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
                 }
             }
             if (skipped.Count > 0)
-                runs.Add(new("Arşiv içeriği", EngineStatus.Skipped, [], null,
+                runs.Add(new(ArchiveContents, EngineStatus.Skipped, [], null,
                     $"{skipped.Count} dosya tek tek incelenmedi: {string.Join(", ", skipped.Take(5))}{(skipped.Count > 5 ? $" ve {skipped.Count - 5} tane daha" : "")}"));
+
+            runs.AddRange((missing ?? []).Select(m => new EngineRun(m.Split(' ')[0], EngineStatus.Skipped, [], null, m)));
 
             var vtResult = await vtTask;
             var sig = await sigTask;
@@ -83,8 +98,16 @@ public sealed class FileAnalyzer(IReadOnlyList<IFileEngine> engines, IVtLookup? 
             if (inner.Verdict > verdict) verdict = inner.Verdict;
             reasons.Add($"Arşiv içinde: {inner.Path.Split(" > ").Last()} ({VerdictText(inner.Verdict)})");
         }
-        return r with { Vt = vt, Verdict = verdict, Reasons = reasons };
+        var now = r with { Vt = vt, Verdict = verdict };
+        if (now.IsIncomplete)
+        {
+            reasons.Remove(VerdictEngine.NothingFound);
+            reasons.Insert(0, $"{string.Join(", ", now.UnfinishedEngines)} dosyaya tam bakamadı. Diğer kontroller tehdit bulmadı, ama dosya temiz sayılmaz.");
+        }
+        return now with { Reasons = reasons };
     }
+
+    public static string VerdictText(FileReport r) => r.IsIncomplete ? IncompleteText : VerdictText(r.Verdict);
 
     public static string VerdictText(Verdict v) => v switch
     {

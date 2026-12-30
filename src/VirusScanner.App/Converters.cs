@@ -22,10 +22,10 @@ public sealed class InverseBoolConverter : IValueConverter
 
 public sealed class VerdictBrushConverter : IValueConverter
 {
-    public object Convert(object? value, Type t, object? p, CultureInfo c) => value switch
+    public object Convert(object? value, Type t, object? p, CultureInfo c) => (value is FileReport { IsIncomplete: false } r ? r.Verdict : value) switch
     {
         Verdict.Malicious => Application.Current.Resources["MaliciousBrush"],
-        Verdict.Suspicious => Application.Current.Resources["SuspiciousBrush"],
+        Verdict.Suspicious or FileReport { IsIncomplete: true } => Application.Current.Resources["SuspiciousBrush"],
         _ => Application.Current.Resources["CleanBrush"],
     };
     public object ConvertBack(object? value, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
@@ -33,7 +33,7 @@ public sealed class VerdictBrushConverter : IValueConverter
 
 public sealed class VerdictTextConverter : IValueConverter
 {
-    public object Convert(object? value, Type t, object? p, CultureInfo c) => value is Verdict v ? FileAnalyzer.VerdictText(v) : "";
+    public object Convert(object? value, Type t, object? p, CultureInfo c) => value switch { Verdict v => FileAnalyzer.VerdictText(v), FileReport r => FileAnalyzer.VerdictText(r), _ => "" };
     public object ConvertBack(object? value, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
 }
 

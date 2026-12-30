@@ -398,7 +398,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         if (sel.Count == 0) { Status = "Kaldırmak için başlangıç listesinden öğe seç."; return; }
         if (!await Confirm("Başlangıçtan kaldırılsın mı?",
                 "Seçilen öğeler devre dışı bırakılacak (servis/görev devre dışı, kayıt değeri yedeklenip silinir, Winlogon varsayılana döner). WMI dışındakiler geri alınabilir.",
-                sel.Select(s => $"{Labels.Text(s.Item.Kind)}: {s.Item.Name} — {s.Item.Command}"), "Kaldır")) return;
+                sel.Select(s => $"{Labels.Text(s.Item.Kind)}: {s.Item.DisplayName} — {s.Item.Command}"), "Kaldır")) return;
         var remover = new PersistenceRemover(Services.Paths);
         foreach (var s in sel)
         {

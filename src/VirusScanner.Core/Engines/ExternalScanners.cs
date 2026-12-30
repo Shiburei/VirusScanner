@@ -115,8 +115,16 @@ sealed class MsrtScanner : ExternalScannerBase
         }
         var copy = Path.Combine(p.Logs, $"msrt-{Stamp}.log");
         File.WriteAllBytes(copy, tail);
-        var d = ExternalParsers.Msrt(ExternalParsers.Decode(tail));
-        return new(Name, r.TimedOut ? EngineStatus.TimedOut : EngineStatus.Ok, d, copy, r.TimedOut ? "MSRT zaman aşımına uğradı" : null);
+        return Result(ExternalParsers.Decode(tail), r.TimedOut, copy);
+    }
+
+    /// <summary>MSRT writes "Return code:" last. Without it the run did not get that far, so "nothing found" would mean nothing.</summary>
+    internal static EngineRun Result(string log, bool timedOut, string? copy)
+    {
+        var d = ExternalParsers.Msrt(log);
+        if (timedOut) return new("MSRT", EngineStatus.TimedOut, d, copy, "MSRT zaman aşımına uğradı");
+        return log.Contains("Return code:", StringComparison.Ordinal) ? new("MSRT", EngineStatus.Ok, d, copy, null)
+            : new("MSRT", EngineStatus.Failed, d, copy, "MSRT taramayı bitirdiğini loga yazmadı; sonuç eksik");
     }
 }
 

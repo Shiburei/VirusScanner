@@ -33,7 +33,8 @@ public sealed class Exclusions
     }
 
     public void AddPath(string path) => Mutate(d => { var n = Norm(path); if (!d.Paths.Contains(n, StringComparer.OrdinalIgnoreCase)) d.Paths.Add(n); });
-    public void RemovePath(string path) => Mutate(d => d.Paths.RemoveAll(x => x.Equals(Norm(path), StringComparison.OrdinalIgnoreCase)));
+    /// <param name="path">As listed in <see cref="Paths"/>. Not normalized again: "C:" would become the current folder on that drive.</param>
+    public void RemovePath(string path) => Mutate(d => d.Paths.RemoveAll(x => x.Equals(path, StringComparison.OrdinalIgnoreCase)));
     public void AddHash(string sha256) => Mutate(d => { var h = sha256.ToLowerInvariant(); if (!d.Hashes.Contains(h)) d.Hashes.Add(h); });
     public void RemoveHash(string sha256) => Mutate(d => d.Hashes.RemoveAll(x => x.Equals(sha256, StringComparison.OrdinalIgnoreCase)));
 

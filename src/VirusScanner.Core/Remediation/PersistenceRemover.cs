@@ -22,6 +22,10 @@ public sealed class PersistenceRemover(AppPaths p)
 
     public IReadOnlyList<RemovalRecord> List() => JsonStore.Load(Store, () => new List<RemovalRecord>());
 
+    /// <summary>What <see cref="Undo"/> can bring back, newest first. Files from the startup folder are restored from the quarantine list instead.</summary>
+    public IReadOnlyList<RemovalRecord> Undoable() =>
+        List().Where(r => r.Entry.Kind is not (PersistenceKind.Wmi or PersistenceKind.StartupFolder)).OrderByDescending(r => r.At).ToList();
+
     void Save(List<RemovalRecord> list) => JsonStore.Save(Store, list);
 
     public RemovalRecord Remove(PersistenceEntry e)
@@ -118,8 +122,11 @@ public sealed class PersistenceRemover(AppPaths p)
                 break;
             }
             case PersistenceKind.ScheduledTask:
-                ProcessRunner.RunAsync(Sys("schtasks.exe"), ["/Change", "/TN", e.Name, "/Enable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
+            {
+                var r = ProcessRunner.RunAsync(Sys("schtasks.exe"), ["/Change", "/TN", e.Name, "/Enable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
+                if (r.ExitCode != 0) throw new InvalidOperationException("Görev yeniden etkinleştirilemedi: " + (r.StdErr + r.StdOut).Trim());
                 break;
+            }
             case PersistenceKind.StartupFolder:
                 new Quarantine(p).Restore(Guid.Parse(rec.Backup!));
                 break;

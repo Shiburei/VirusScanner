@@ -178,12 +178,4 @@ public sealed class VtClient : IVtLookup
         catch (JsonException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
         catch (KeyNotFoundException) { return VtResult.Unavailable("VirusTotal yanıtı okunamadı"); }
     }
-
-    public async Task<IReadOnlyDictionary<string, VtResult>> LookupManyAsync(IReadOnlyList<string> sha256s, int max, CancellationToken ct)
-    {
-        var res = new Dictionary<string, VtResult>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in sha256s.Distinct(StringComparer.OrdinalIgnoreCase).Take(max))
-            res[s] = await LookupAsync(s, ct);
-        return res;
-    }
 }

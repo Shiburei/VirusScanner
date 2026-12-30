@@ -224,7 +224,7 @@
                         <DataGrid.Columns>
                             <DataGridTemplateColumn CellTemplate="{StaticResource SelectCell}" />
                             <DataGridTextColumn Header="Tür" Binding="{Binding Item.Kind, Converter={StaticResource Label}}" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Ad" Binding="{Binding Item.Name}" IsReadOnly="True" Width="*" />
+                            <DataGridTextColumn Header="Ad" Binding="{Binding Item.DisplayName}" IsReadOnly="True" Width="*" />
                             <DataGridTextColumn Header="Komut" Binding="{Binding Item.Command}" IsReadOnly="True" Width="2*" />
                             <DataGridTextColumn Header="İmza" Binding="{Binding Item.Signature.Status, Converter={StaticResource Label}}" IsReadOnly="True" />
                             <DataGridTextColumn Header="İmzalayan" Binding="{Binding Item.Signature.Signer}" IsReadOnly="True" Width="*" />

@@ -1,8 +1,9 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VirusScanner.Core.Engines;
 
-public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngine
+public sealed partial class YaraEngine(string yaraExe, string compiledRules) : IFileEngine
 {
     const int BatchSize = 500;
     static readonly TimeSpan BatchTimeout = TimeSpan.FromMinutes(30);
@@ -48,7 +49,7 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
             try
             {
                 // yara64 on Windows reads --scan-list as UTF-16LE (no BOM); this also covers non-ASCII paths.
-                await File.WriteAllLinesAsync(list, batch, new UnicodeEncoding(false, false), ct);
+                await File.WriteAllLinesAsync(list, batch.Select(Extended), new UnicodeEncoding(false, false), ct);
                 var r = await ProcessRunner.RunAsync(yaraExe,
                     ["-C", "-w", "-f", $"--threads={Environment.ProcessorCount}", "--scan-list", compiledRules, list],
                     BatchTimeout, ct, outputEncoding: new UTF8Encoding(false));
@@ -56,14 +57,46 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
                 // Unloadable rules exit non-zero with no matches: never report that as "clean".
                 if (r.ExitCode != 0 && string.IsNullOrWhiteSpace(r.StdOut))
                     throw new InvalidOperationException("YARA çalışamadı: " + (r.StdErr.Trim() is { Length: > 0 } err ? err : $"çıkış kodu {r.ExitCode}"));
-                all.AddRange(ParseOutput(r.StdOut, null));
+                all.AddRange(ParseOutput(r.StdOut));
+                // A file YARA cannot open leaves the exit code at 0; only this output tells it apart from a clean one.
+                if (onIncomplete != null) foreach (var i in ParseErrors(r.StdErr, batch)) onIncomplete(i);
             }
             finally { _runs.Release(); File.Delete(list); }
         }
         return all;
     }
 
-    public static IReadOnlyList<Detection> ParseOutput(string stdout, IReadOnlyDictionary<string, string>? pathMap)
+    const string Prefix = @"\\?\", UncPrefix = @"\\?\UNC\";
+
+    /// <summary>Without this prefix YARA cannot open paths of 260 characters or more.</summary>
+    static string Extended(string path) => path.StartsWith(Prefix, StringComparison.Ordinal) ? path
+        : path.StartsWith(@"\\", StringComparison.Ordinal) ? UncPrefix + path[2..] : Prefix + path;
+
+    static string Plain(string path) => path.StartsWith(UncPrefix, StringComparison.Ordinal) ? @"\\" + path[UncPrefix.Length..]
+        : path.StartsWith(Prefix, StringComparison.Ordinal) ? path[Prefix.Length..] : path;
+
+    [GeneratedRegex(@"^error scanning (?<path>.+?): (?<reason>.+?)\r?$", RegexOptions.Multiline)]
+    private static partial Regex ScanError();
+
+    /// <summary>YARA writes other letters than ASCII as "?" or in the Windows code page here, so paths are compared without them.</summary>
+    [GeneratedRegex(@"[^\x20-\x3E\x40-\x7E]+")]
+    private static partial Regex LostLetters();
+
+    internal static IEnumerable<IncompleteScan> ParseErrors(string stderr, IReadOnlyList<string> batch)
+    {
+        if (ScanError().Matches(stderr) is not { Count: > 0 } errors) return [];
+        static string Key(string path) => LostLetters().Replace(path, "?");
+        var byKey = batch.ToLookup(Key, StringComparer.OrdinalIgnoreCase);
+        // Names that differ only in lost letters are all listed: one too many is better than one that passes as clean.
+        return errors.SelectMany(m =>
+        {
+            var path = Plain(m.Groups["path"].Value);
+            var reason = m.Groups["reason"].Value is "could not open file" ? "dosya açılamadı" : m.Groups["reason"].Value;
+            return byKey[Key(path)].DefaultIfEmpty(path).Select(f => new IncompleteScan(f, reason, false));
+        }).DistinctBy(i => i.Path, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static IReadOnlyList<Detection> ParseOutput(string stdout)
     {
         var res = new List<Detection>();
         foreach (var raw in stdout.Split('\n'))
@@ -72,9 +105,7 @@ public sealed class YaraEngine(string yaraExe, string compiledRules) : IFileEngi
             var sp = line.IndexOf(' ');
             if (sp <= 0) continue;
             var rule = line[..sp];
-            var path = line[(sp + 1)..];
-            if (pathMap != null && pathMap.TryGetValue(path, out var real)) path = real;
-            res.Add(new Detection("YARA", path, rule, false));
+            res.Add(new Detection("YARA", Plain(line[(sp + 1)..]), rule, false));
         }
         return res;
     }

@@ -9,7 +9,7 @@ sealed class SyncProgress<T>(Action<T> a) : IProgress<T> { public void Report(T 
 sealed class FakeEngine(Action<IReadOnlyList<string>>? onCall = null) : IFileEngine
 {
     public List<string> Seen { get; } = [];
-    public string Name => "Fake";
+    public string Name { get; init; } = "Fake";
     public bool RemembersClean { get; init; }
     public Task<IReadOnlyList<Detection>> ScanFilesAsync(IReadOnlyList<string> paths, CancellationToken ct, Action<IncompleteScan>? onIncomplete = null)
     {
@@ -56,6 +56,39 @@ public class SystemScannerReviewFixTests
             .RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
         Assert.Contains(report.EngineRuns, r => r.Engine == "Throwing" && r.Status == EngineStatus.Failed);
         Assert.Single(report.Results, r => r.Verdict == Verdict.Malicious);
+    }
+
+    [Fact]
+    public async Task UnlistableFolder_IsReported_AndTheRestIsStillScanned()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        string Sub(string name) => Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+        var broken = Sub("a-bozuk");
+        var gone = Sub("b-silindi");
+        File.WriteAllText(Path.Combine(root, "bad1.exe"), "x");
+        File.WriteAllText(Path.Combine(Sub("c"), "bad2.exe"), "y");
+        var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([new FakeEngine()], [])), [], null, () => [], () => [])
+        {
+            ListDir = d => d == broken ? throw new IOException("veri hatası") : d == gone ? throw new DirectoryNotFoundException()
+                : new DirectoryInfo(d).EnumerateFileSystemInfos().Select(i => (i.FullName, i is DirectoryInfo)),
+        };
+        var report = await s.RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Equal(["bad1.exe", "bad2.exe"], report.Results.Select(r => Path.GetFileName(r.Path)).Order());
+        Assert.StartsWith(broken + ": klasör listelenemedi", Assert.Single(report.Unreadable));
+    }
+
+    [Fact]
+    public async Task TwoUnfinishedEngines_KeepBothMessages_ButCountOneFile()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllText(Path.Combine(root, "limit.exe"), "x");
+        var report = await Scanner(p, [new FakeEngine(), new FakeEngine { Name = "Fake2" }]).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Equal(2, report.Unreadable.Count); // one must not replace the other: "retry" looks for ClamAV's
+        Assert.Equal(1, Rescan.CountUnfinished(report));
     }
 
     [Fact]
@@ -203,6 +236,17 @@ public class ExclusionsTests
         Assert.True(ex.IsExcludedPath(@"c:\a"));
         Assert.False(ex.IsExcludedPath(@"C:\ab\x.exe"));
         Assert.True(new Exclusions(new AppPaths(t.Path)).IsExcludedPath(@"C:\a\b"), "persisted");
+    }
+
+    [Fact]
+    public void Exclusions_WholeDrive_CanBeRemovedAgain()
+    {
+        using var t = TestUtil.TempDir();
+        var ex = new Exclusions(new AppPaths(t.Path));
+        ex.AddPath(@"C:\");
+        Assert.True(ex.IsExcludedPath(@"C:\x.exe"));
+        ex.RemovePath(Assert.Single(ex.Paths)); // the settings page passes the stored text back
+        Assert.Empty(ex.Paths);
     }
 
     [Fact]

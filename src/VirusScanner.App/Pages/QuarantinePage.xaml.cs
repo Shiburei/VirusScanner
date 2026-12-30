@@ -2,12 +2,14 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using VirusScanner.Core.Remediation;
+using VirusScanner.Core.Reports;
 
 namespace VirusScanner.App.Pages;
 
 public partial class QuarantinePage : UserControl
 {
     readonly Quarantine _q = new(Services.Paths);
+    readonly PersistenceRemover _remover = new(Services.Paths);
 
     public QuarantinePage()
     {
@@ -15,7 +17,32 @@ public partial class QuarantinePage : UserControl
         Loaded += (_, _) => Refresh();
     }
 
-    void Refresh() => Grid.ItemsSource = _q.List();
+    void Refresh()
+    {
+        Grid.ItemsSource = _q.List();
+        var removed = _remover.Undoable();
+        Removed.ItemsSource = removed;
+        RemovedPanel.Visibility = removed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void RemovedSelectionChanged(object sender, SelectionChangedEventArgs e) => UndoBtn.IsEnabled = Removed.SelectedItems.Count > 0;
+
+    async void UndoRemoval(object sender, RoutedEventArgs e)
+    {
+        var sel = Removed.SelectedItems.Cast<RemovalRecord>().ToList();
+        if (sel.Count == 0) return;
+        if (!await MainWindow.Instance.AskAsync("Geri alınsın mı?", "Bu öğeler yeniden otomatik başlayacak. Zararlı olabilirler:\n\n"
+                + string.Join("\n", sel.Select(r => $"{Labels.Text(r.Entry.Kind)}: {r.Entry.DisplayName} — {r.Entry.Command}")), "Geri al")) return;
+        var done = new List<string>();
+        foreach (var r in sel)
+        {
+            try { await Task.Run(() => _remover.Undo(r.Id)); done.Add(r.Entry.DisplayName); } // schtasks can take a while
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException or System.Security.SecurityException)
+            { done.Add($"Hata ({r.Entry.DisplayName}): {ex.Message}"); }
+        }
+        Status.Text = "Geri alındı: " + string.Join(", ", done);
+        Refresh();
+    }
 
     void SelectionChanged(object sender, SelectionChangedEventArgs e) => RestoreBtn.IsEnabled = DeleteBtn.IsEnabled = Grid.SelectedItems.Count > 0;
 

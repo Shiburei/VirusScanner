@@ -4,6 +4,26 @@ using VirusScanner.Core.Engines;
 
 namespace VirusScanner.Core.Tests;
 
+public class FileAnalyzerMissingEngineTests
+{
+    [Fact]
+    public async Task MissingEngine_IsNotShownAsClean_InTheAnalysisAndInTheReport()
+    {
+        using var t = TestUtil.TempDir();
+        File.WriteAllText(t.File("a.txt"), "x");
+        async Task<FileReport> Run(params string[] missing) => await new FileAnalyzer([new FakeEngine()], null, missing).AnalyzeAsync(t.File("a.txt"), CancellationToken.None);
+        static string Html(FileReport r) => Reports.HtmlReport.Render(new(Guid.NewGuid(), ScanKind.File, default, default, [], r.Engines, [], [], [], new(1, 0, 0), r));
+
+        var ok = await Run();
+        Assert.Equal("Temiz", FileAnalyzer.VerdictText(ok));
+        Assert.Contains("banner ok\">Temiz", Html(ok));
+        var gap = await Run("ClamAV bulunamadı");
+        Assert.Equal(["ClamAV"], gap.UnfinishedEngines);
+        Assert.Equal("Eksik kontrol edildi", FileAnalyzer.VerdictText(gap));
+        Assert.Contains("banner warn\">Eksik kontrol edildi", Html(gap));
+    }
+}
+
 [Trait("Category", "Integration")]
 public class FileAnalyzerTests(ClamFixture fx) : IClassFixture<ClamFixture>
 {

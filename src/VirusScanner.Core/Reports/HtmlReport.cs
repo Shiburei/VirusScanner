@@ -81,7 +81,7 @@ public static class HtmlReport
             foreach (var p in r.Persistence.OrderBy(p => p.Signature?.Status == SignatureStatus.Valid).ThenBy(p => p.Kind))
             {
                 var sig = p.Signature is null ? "—" : p.Signature.Status == SignatureStatus.Valid ? $"✓ {p.Signature.Signer}" : Labels.Text(p.Signature.Status);
-                sb.Append($"<tr><td>{E(Labels.Text(p.Kind))}</td><td>{E(p.Name)}<div class=\"muted\"><code>{E(p.Location)}</code></div></td><td><code>{E(p.Command)}</code></td><td>{E(sig)}</td></tr>");
+                sb.Append($"<tr><td>{E(Labels.Text(p.Kind))}</td><td>{E(p.DisplayName)}<div class=\"muted\"><code>{E(p.Location)}</code></div></td><td><code>{E(p.Command)}</code></td><td>{E(sig)}</td></tr>");
             }
             sb.Append("</table>");
         }
@@ -107,7 +107,7 @@ public static class HtmlReport
 
     static void RenderFile(StringBuilder sb, FileReport f)
     {
-        sb.Append($"<div class=\"banner {VClass(f.Verdict)}\">{VerdictText(f.Verdict)}</div><div class=\"card\">{string.Join("<br>", f.Reasons.Select(E))}</div>");
+        sb.Append($"<div class=\"banner {(f.IsIncomplete ? "warn" : VClass(f.Verdict))}\">{FileAnalyzer.VerdictText(f)}</div><div class=\"card\">{string.Join("<br>", f.Reasons.Select(E))}</div>");
         var x = f.Facts;
         sb.Append("<h2>Genel</h2><table>")
           .Append($"<tr><th>Dosya</th><td><code>{E(x.Path)}</code></td></tr><tr><th>Boyut</th><td>{x.Size:N0} bayt</td></tr>")

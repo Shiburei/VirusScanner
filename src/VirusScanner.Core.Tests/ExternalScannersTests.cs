@@ -21,6 +21,19 @@ public class ExternalParsersTests
     }
 
     [Fact]
+    public void Msrt_WithoutReturnCode_IsNotReportedAsDone()
+    {
+        var full = ExternalParsers.ReadLog(Fx("msrt-clean.log"));
+        Assert.Equal(EngineStatus.Ok, MsrtScanner.Result(full, false, null).Status);
+        Assert.Equal(EngineStatus.TimedOut, MsrtScanner.Result(full, true, null).Status);
+        Assert.Equal(EngineStatus.Failed, MsrtScanner.Result("", false, null).Status); // nothing new in the log
+        var cut = ExternalParsers.ReadLog(Fx("msrt-detected-real.log"));
+        var r = MsrtScanner.Result(cut[..cut.IndexOf("Return code:")], false, null);
+        Assert.Equal(EngineStatus.Failed, r.Status);
+        Assert.Equal(2, r.Detections.Count); // what it did find still counts
+    }
+
+    [Fact]
     public void Msrt_RealDetectionLog_PathsUnderThreatDetected()
     {
         var d = ExternalParsers.Msrt(ExternalParsers.ReadLog(Fx("msrt-detected-real.log")));

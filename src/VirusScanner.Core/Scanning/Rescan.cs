@@ -18,7 +18,9 @@ public static partial class Rescan
     /// <summary>An entry of <see cref="ScanReport.Unreadable"/>; saved reports keep only this text, so <see cref="Files"/> reads it back.</summary>
     internal static string Message(string path, string engine, string reason) => $"{path}: {engine}{NotFinished}{reason}";
 
-    public static int CountUnfinished(ScanReport r) => r.Unreadable.Count(u => u.Contains(NotFinished, StringComparison.Ordinal));
+    public static int CountUnfinished(ScanReport r) =>
+        r.Unreadable.Where(u => u.Contains(NotFinished, StringComparison.Ordinal)).Select(u => u[..u.IndexOf(": ", StringComparison.Ordinal)])
+            .Distinct(StringComparer.OrdinalIgnoreCase).Count(); // a file that two engines did not finish is still one file
 
     [GeneratedRegex("^(?<path>.+): ClamAV" + NotFinished + "(?<reason>.+)$")]
     private static partial Regex Entry();

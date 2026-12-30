@@ -115,12 +115,11 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
             var report = await EnginesInUse.UseAsync(async set =>
             {
                 Status = $"Analiz ediliyor: {Path.GetFileName(path)}";
-                var r = await Task.Run(() => new FileAnalyzer(set.Engines, Services.Vt()).AnalyzeAsync(path, CancellationToken.None));
-                return r with { Engines = [.. r.Engines, .. set.Missing.Select(m => new EngineRun(m.Split(' ')[0], EngineStatus.Skipped, [], null, m))] };
+                return await Task.Run(() => new FileAnalyzer(set.Engines, Services.Vt(), set.Missing).AnalyzeAsync(path, CancellationToken.None));
             }, CancellationToken.None);
             Report = report;
             Save(report, started);
-            Status = $"Bitti: {FileAnalyzer.VerdictText(report.Verdict)}";
+            Status = $"Bitti: {FileAnalyzer.VerdictText(report)}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -134,7 +133,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
         var target = new TargetResult(r.Facts.Path, r.Facts.Sha256, r.Verdict, r.Reasons,
             r.Engines.SelectMany(e => e.Detections).ToList(), r.Heuristics, r.Vt);
         var scan = new ScanReport(Guid.NewGuid(), ScanKind.File, started, DateTimeOffset.Now, [target], r.Engines, [], [], [],
-            new ScanStats(1, 0, r.Verdict == Verdict.Clean ? 1 : 0), r);
+            new ScanStats(1, 0, r is { Verdict: Verdict.Clean, IsIncomplete: false } ? 1 : 0), r);
         ReportJsonPath = Services.Reports.Save(scan);
     }
 
@@ -173,7 +172,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
             var result = await vt.UploadAndWaitAsync(Report.Facts.Path, progress, CancellationToken.None);
             Report = FileAnalyzer.WithVt(Report, result);
             Save(Report, started);
-            Status = result.Status == VtStatus.Found ? $"VirusTotal sonucu geldi: {FileAnalyzer.VerdictText(Report.Verdict)}" : result.Error ?? "VirusTotal kullanılamadı";
+            Status = result.Status == VtStatus.Found ? $"VirusTotal sonucu geldi: {FileAnalyzer.VerdictText(Report)}" : result.Error ?? "VirusTotal kullanılamadı";
         }
         finally { IsBusy = false; }
     }

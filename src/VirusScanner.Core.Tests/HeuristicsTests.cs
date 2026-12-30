@@ -75,6 +75,22 @@ public class HeuristicsTests
         Assert.Equal(9, r.Vt!.Malicious);
     }
 
+    [Theory]
+    [InlineData("ClamAV", EngineStatus.Skipped, "ClamAV bulunamadı", true)]
+    [InlineData("YARA", EngineStatus.Failed, "çöktü", true)]
+    [InlineData("ClamAV", EngineStatus.Ok, "tam taranamadı: süre sınırı", true)]
+    [InlineData("ClamAV", EngineStatus.Ok, null, false)]
+    [InlineData("Arşiv içeriği", EngineStatus.Skipped, "1 dosya tek tek incelenmedi", false)] // the engines still saw the archive itself
+    public void FileReport_SaysSo_WhenAnEngineDidNotCheckTheFile(string engine, EngineStatus status, string? error, bool incomplete)
+    {
+        var draft = new FileReport(Facts(), Valid, null, null, [], [new EngineRun("X", EngineStatus.Ok, [], null, null), new EngineRun(engine, status, [], null, error)], [],
+            null, Verdict.Clean, []);
+        var r = FileAnalyzer.WithVt(draft, VtResult.NotFoundFor("s256"));
+        Assert.Equal(Verdict.Clean, r.Verdict);
+        Assert.Equal(incomplete, r.Reasons.Any(x => x.StartsWith(engine + " dosyaya tam bakamadı")));
+        Assert.Equal(!incomplete, r.Reasons.Contains("Hiçbir motor veya sezgisel kontrol tehdit bulmadı"));
+    }
+
     [Fact]
     public void Autostart_ProgramFilesSigned_Null()
     {

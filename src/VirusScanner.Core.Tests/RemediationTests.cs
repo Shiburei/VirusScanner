@@ -76,6 +76,40 @@ public class QuarantineTests
         Assert.Empty(Directory.GetFiles(Path.Combine(t.File("app"), "quarantine")));
     }
 
+    [Fact]
+    public void Add_WritesTheRecord_BeforeTheOriginalIsDeleted()
+    {
+        var (t, q) = Make();
+        using var _ = t;
+        var f = Path.Combine(Directory.CreateDirectory(t.File("scan")).FullName, "a.txt");
+        File.WriteAllText(f, "x");
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var both = new CountdownEvent(2);
+        // One watcher over both folders, so the order of its events is the order on the disk.
+        using var w = new FileSystemWatcher(t.Path) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName };
+        void On(string path) { if (path.EndsWith(".json") || path == f) { events.Enqueue(Path.GetExtension(path)); both.Signal(); } }
+        w.Renamed += (_, e) => On(e.FullPath); // the record is written as .json.tmp first
+        w.Deleted += (_, e) => On(e.FullPath);
+        w.EnableRaisingEvents = true;
+        q.Add(f, "x");
+        Assert.True(both.Wait(10_000));
+        Assert.Equal([".json", ".txt"], events);
+    }
+
+    [Fact]
+    public void Add_WhenTheOriginalCannotBeDeleted_LeavesNoRecord()
+    {
+        if (TestUtil.IsAdmin()) Assert.Skip("yönetici, dosyayı yeniden başlatmada sildirebilir");
+        var (t, q) = Make();
+        using var _ = t;
+        var f = Path.Combine(Directory.CreateDirectory(t.File("scan")).FullName, "a.txt");
+        File.WriteAllText(f, "x");
+        using var hold = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read);
+        Assert.Throws<IOException>(() => q.Add(f, "x"));
+        Assert.True(File.Exists(f));
+        Assert.Empty(Directory.GetFiles(Path.Combine(t.File("app"), "quarantine")));
+    }
+
     [Fact, Trait("Category", "Admin")]
     public void Add_LockedFile_PendingReboot()
     {
@@ -139,6 +173,51 @@ public class PersistenceRemoverTests
             Assert.Empty(remover.List());
         }
         finally { Registry.CurrentUser.DeleteSubKeyTree(TestRoot, false); }
+    }
+
+    [Fact]
+    public void UnnamedRunValue_IsCollected_Removed_AndRestored()
+    {
+        using var t = TestUtil.TempDir();
+        try
+        {
+            const string run = @"\Software\Microsoft\Windows\CurrentVersion\Run";
+            using (var k = Registry.CurrentUser.CreateSubKey(TestRoot + run)) k.SetValue("", @"C:\x\evil.exe");
+            using var hkcu = Registry.CurrentUser.OpenSubKey(TestRoot)!;
+            using var hklm = Registry.CurrentUser.CreateSubKey(TestRoot + @"\HKLM");
+            var entry = Assert.Single(new Persistence.PersistenceCollector(hklm, hkcu, t.Path, includeWmi: false, includeBrowsers: false, includeStartupFolders: false).Collect());
+            Assert.Equal("(Varsayılan)", entry.DisplayName);
+
+            var remover = new PersistenceRemover(new AppPaths(t.File("app")));
+            var rec = remover.Remove(entry);
+            using (var k = Registry.CurrentUser.OpenSubKey(TestRoot + run)!) Assert.Null(k.GetValue(""));
+            remover.Undo(rec.Id);
+            using (var k = Registry.CurrentUser.OpenSubKey(TestRoot + run)!) Assert.Equal(@"C:\x\evil.exe", k.GetValue(""));
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(TestRoot, false); }
+    }
+
+    [Fact]
+    public void Undoable_LeavesOutWhatUndoCannotRestore_NewestFirst()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        RemovalRecord Rec(PersistenceKind k, int day) => new(Guid.NewGuid(), new(k, "l", k.ToString(), "c", null, null), "a", null, new(2026, 1, day, 0, 0, 0, default));
+        JsonStore.Save(Path.Combine(p.Data, "removals.json"),
+            new List<RemovalRecord> { Rec(PersistenceKind.RunKey, 1), Rec(PersistenceKind.Wmi, 2), Rec(PersistenceKind.StartupFolder, 3), Rec(PersistenceKind.Service, 4) });
+        Assert.Equal([PersistenceKind.Service, PersistenceKind.RunKey], new PersistenceRemover(p).Undoable().Select(r => r.Entry.Kind));
+    }
+
+    [Fact]
+    public void Undo_WhenItFails_KeepsTheRecord()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        var rec = new RemovalRecord(Guid.NewGuid(), new(PersistenceKind.ScheduledTask, "l", @"\VirusScannerTest-yok", "c", null, null), "a", null, DateTimeOffset.Now);
+        JsonStore.Save(Path.Combine(p.Data, "removals.json"), new List<RemovalRecord> { rec });
+        var remover = new PersistenceRemover(p);
+        Assert.Throws<InvalidOperationException>(() => remover.Undo(rec.Id));
+        Assert.Single(remover.Undoable());
     }
 
     [Fact]

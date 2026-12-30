@@ -87,6 +87,31 @@ public class UpdateServiceTests
     }
 
     [Fact]
+    public async Task FileInUse_FailsOnlyItsOwnStep()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        p.EnsureCreated();
+        JsonStore.Save(Path.Combine(p.Data, "state.json"), new UpdateState(Now, Now, null)); // only the IP lists are due
+        foreach (var exe in new[] { "KVRT.exe", "Windows-KB890830-x64-V5.1.exe" })
+        {
+            File.WriteAllText(Path.Combine(p.Engines, exe), "x");
+            File.SetLastWriteTimeUtc(Path.Combine(p.Engines, exe), Now.UtcDateTime);
+        }
+        // Windows answers "access denied" when a running exe is replaced, and the same for a read-only file.
+        var target = Path.Combine(p.Intel, Network.ThreatIntel.FeodoFile);
+        File.WriteAllText(target, "eski");
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+        try
+        {
+            var line = Assert.Single(await Service(p, (_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") }).RunAsync(false, null, CancellationToken.None));
+            Assert.StartsWith("IP listeleri: başarısız", line);
+            Assert.Equal("eski", File.ReadAllText(target));
+        }
+        finally { File.SetAttributes(target, FileAttributes.Normal); }
+    }
+
+    [Fact]
     public async Task Intel_DownloadsAllLists()
     {
         using var t = TestUtil.TempDir();

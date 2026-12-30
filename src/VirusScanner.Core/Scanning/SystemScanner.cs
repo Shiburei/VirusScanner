@@ -37,6 +37,7 @@ public sealed class SystemScanner(
     /// <summary>Asked once per scan, before the first VirusTotal request: (files to ask about, estimated time) -> go on? Null asks nobody and goes on.</summary>
     public Func<int, TimeSpan, Task<bool>>? ConfirmVt { get; init; }
     internal IReadOnlyList<string>? FlashRoots { get; init; }
+    internal Func<string, IEnumerable<(string Path, bool IsDir)>>? ListDir { get; init; }
     /// <summary>When the last Flash or Full scan started; the next Flash scan looks at what changed after it.</summary>
     string BaselineFile => Path.Combine(p.Data, "flash-baseline.json");
 
@@ -57,7 +58,8 @@ public sealed class SystemScanner(
         var hashes = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hashOnly = new ConcurrentBag<string>();
         var unreadable = new ConcurrentBag<string>();
-        var incomplete = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // path -> message
+        var unlisted = new ConcurrentBag<string>(); // folders
+        var incomplete = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // message -> path; each engine has its own message
         var excludedByHash = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         // The outside scanners and the autostart check do not go through the file queue, so their findings are filtered here. Targets can also be registry keys.
         // They can also come across clamd's temporary copies, whose originals are scanned anyway.
@@ -144,14 +146,14 @@ public sealed class SystemScanner(
                 var clean = new CleanCache(p, Time);
                 foreach (var m in set.Missing) engineRuns.Add(new(m.Split(' ')[0], EngineStatus.Skipped, [], null, m));
                 var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).Concat(changed).ToList();
-                var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine);
+                var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine, onUnlisted: unlisted.Add, list: ListDir);
 
                 // The scan queue holds at most 10,000 files, so it cannot tell the total; a separate pass only counts names.
                 var counter = Task.Run(() =>
                 {
                     try
                     {
-                        foreach (var _ in ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine, forCounting: true))
+                        foreach (var _ in ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine, forCounting: true, list: ListDir))
                         {
                             pct.ThrowIfCancellationRequested();
                             Interlocked.Increment(ref counted);
@@ -318,8 +320,8 @@ public sealed class SystemScanner(
         var scanned = (int)Interlocked.Read(ref done);
         Report(cancelled ? "İptal edildi" : "Bitti");
         return new ScanReport(Guid.NewGuid(), req.Kind, started, DateTimeOffset.Now, nonClean, engineRuns, persistence, [],
-            unreadable.Concat(unchecked200).Concat(incomplete.Values).OrderBy(x => x).ToList(),
-            new ScanStats(scanned, (int)Interlocked.Read(ref skipped), Math.Max(0, scanned - nonClean.Select(r => r.Path).Concat(incomplete.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Count(hashes.ContainsKey))),
+            unreadable.Concat(unlisted).Concat(unchecked200).Concat(incomplete.Keys).OrderBy(x => x).ToList(),
+            new ScanStats(scanned, (int)Interlocked.Read(ref skipped), Math.Max(0, scanned - nonClean.Select(r => r.Path).Concat(incomplete.Values).Distinct(StringComparer.OrdinalIgnoreCase).Count(hashes.ContainsKey))),
             Cancelled: cancelled);
     }
 
@@ -353,20 +355,21 @@ public sealed class SystemScanner(
             bool NeedsScan(string f)
             {
                 if (!hashes.TryGetValue(f, out var sha)) return true;
-                if (skipGaveUp && clean.IsKnownGaveUp(sha)) { incomplete[f] = Rescan.Message(f, e.Name, Rescan.GaveUpBefore); return false; }
+                if (skipGaveUp && clean.IsKnownGaveUp(sha)) { incomplete[Rescan.Message(f, e.Name, Rescan.GaveUpBefore)] = f; return false; }
                 return !clean.IsKnownClean(sha);
             }
             var batch = e.RemembersClean ? files.Where(NeedsScan).ToList() : files;
             if (batch.Count == 0) return;
+            var notClean = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+            void OnIncomplete(IncompleteScan i)
+            {
+                notClean[i.Path] = 0;
+                incomplete[Rescan.Message(i.Path, e.Name, i.Reason)] = i.Path;
+                if (i.HitLimit && e.RemembersClean && hashes.TryGetValue(i.Path, out var sha)) clean.AddGaveUp(sha);
+            }
             try
             {
-                var notClean = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
-                foreach (var d in await e.ScanFilesAsync(batch, ct, i =>
-                         {
-                             notClean[i.Path] = 0;
-                             incomplete[i.Path] = Rescan.Message(i.Path, e.Name, i.Reason);
-                             if (i.HitLimit && e.RemembersClean && hashes.TryGetValue(i.Path, out var sha)) clean.AddGaveUp(sha);
-                         }))
+                foreach (var d in await e.ScanFilesAsync(batch, ct, OnIncomplete))
                 {
                     notClean[d.Target] = 0;
                     detections.Add(d);
@@ -383,7 +386,7 @@ public sealed class SystemScanner(
                 // One unreadable file fails the whole batch call; retry file by file to isolate it.
                 foreach (var f in batch)
                 {
-                    try { foreach (var d in await e.ScanFilesAsync([f], ct)) detections.Add(d); }
+                    try { foreach (var d in await e.ScanFilesAsync([f], ct, OnIncomplete)) detections.Add(d); }
                     catch (Exception ex2) when (ex2 is IOException or UnauthorizedAccessException)
                     {
                         if (hashes.TryRemove(f, out _)) unreadable.Add($"{f}: {ex2.Message}");

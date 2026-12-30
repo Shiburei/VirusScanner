@@ -16,7 +16,7 @@ public class YaraEngineTests
     [Fact]
     public void ParseOutput_SplitsRuleAndPathWithSpaces()
     {
-        var d = Assert.Single(YaraEngine.ParseOutput("Mal_Rule C:\\a b\\c.exe\r\n\r\n", null));
+        var d = Assert.Single(YaraEngine.ParseOutput("Mal_Rule C:\\a b\\c.exe\r\n\r\n"));
         Assert.Equal("Mal_Rule", d.ThreatName);
         Assert.Equal(@"C:\a b\c.exe", d.Target);
         Assert.False(d.IsDefinitive);
@@ -42,6 +42,37 @@ public class YaraEngineTests
         var f = TestUtil.WriteEicar(Path.Combine(t.Path, "Şüpheli Klasör ğüı"), "ö ç.com");
         var d = Assert.Single(await e.ScanFilesAsync([f], CancellationToken.None));
         Assert.Equal(f, d.Target);
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task LongPath_IsScanned_AndReportedWithoutPrefix()
+    {
+        using var t = TestUtil.TempDir();
+        var e = await Engine(t);
+        var f = TestUtil.WriteEicar(Path.Combine(t.Path, new string('u', 120), new string('v', 120)), "uzun ş.com");
+        Assert.True(f.Length > 260);
+        var d = Assert.Single(await e.ScanFilesAsync([f], CancellationToken.None));
+        Assert.Equal(f, d.Target);
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task LockedFile_IsReportedAsIncomplete_AndTheOthersAreStillScanned()
+    {
+        using var t = TestUtil.TempDir();
+        var e = await Engine(t);
+        var found = TestUtil.WriteEicar(t.Path);
+        // YARA's error output loses non-ASCII letters, so the real name has to be found again.
+        string[] locked = [TestUtil.WriteEicar(t.Path, "kilitli ş ü.com"), TestUtil.WriteEicar(t.Path, "日本😀.com")];
+        var holds = locked.Select(f => new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None)).ToList();
+        try
+        {
+            var incomplete = new List<IncompleteScan>();
+            var d = Assert.Single(await e.ScanFilesAsync([found, .. locked], CancellationToken.None, incomplete.Add));
+            Assert.Equal(found, d.Target);
+            Assert.Equal(locked.Order(), incomplete.Select(i => i.Path).Order());
+            Assert.All(incomplete, i => Assert.False(i.HitLimit));
+        }
+        finally { holds.ForEach(h => h.Dispose()); }
     }
 
     [Fact, Trait("Category", "Integration")]

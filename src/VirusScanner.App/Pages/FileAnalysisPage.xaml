@@ -26,9 +26,9 @@
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" Visibility="{Binding Report, Converter={StaticResource NullToCollapsed}}">
             <StackPanel Margin="0,0,12,0">
-                <Border CornerRadius="8" Padding="16,12" Background="{Binding Report.Verdict, Converter={StaticResource VerdictBrush}}">
+                <Border CornerRadius="8" Padding="16,12" Background="{Binding Report, Converter={StaticResource VerdictBrush}}">
                     <StackPanel>
-                        <TextBlock Text="{Binding Report.Verdict, Converter={StaticResource VerdictText}}" FontSize="22" FontWeight="Bold" Foreground="White" />
+                        <TextBlock Text="{Binding Report, Converter={StaticResource VerdictText}}" FontSize="22" FontWeight="Bold" Foreground="White" />
                         <ItemsControl ItemsSource="{Binding Report.Reasons}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate><TextBlock Text="{Binding StringFormat=• {0}}" Foreground="White" TextWrapping="Wrap" /></DataTemplate>

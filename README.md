@@ -54,7 +54,7 @@ Sezgisel kontroller şunlara bakar: imzasız dosya, yüksek entropi, şüpheli A
 - **Otomatik silme yok:** Hiçbir şey kendiliğinden silinmez. Dış tarayıcılar sadece tespit modunda çalışır.
 - **Karantina:** Seçtiğin dosyalar şifrelenip `quarantine\` klasörüne taşınır. Oradan geri yüklenebilir veya kalıcı silinebilir; ikisi de onay ister.
 - **Süreçler:** Çalışan zararlı bir süreç onayınla sonlandırılır. Kritik Windows süreçlerine (csrss, lsass vb.) asla dokunulmaz.
-- **Başlangıç öğeleri:** Kayıt defteri ve servis girdileri tek tek, onayla kaldırılır.
+- **Başlangıç öğeleri:** Kayıt defteri ve servis girdileri tek tek, onayla kaldırılır. Kaldırılanlar Karantina sayfasından geri alınabilir (WMI öğeleri hariç).
 - **Raporlar:** Her tarama HTML ve JSON olarak `reports\` klasörüne kaydedilir. Geçmiş sekmesi her taramanın süresini ve eksik kalıp kalmadığını gösterir; eski bir rapor uygulamada yeniden açılıp bulguları karantinaya alınabilir, iki tarama karşılaştırılabilir. Bulgular nedenine göre süzülüp topluca seçilebilir.
 
 ### Güncelleme

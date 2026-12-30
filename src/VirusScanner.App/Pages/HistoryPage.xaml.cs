@@ -64,9 +64,9 @@ public partial class HistoryPage : UserControl
         }
         Block("Yeni tehditler", d.NewThreats.Select(t => $"{t.Path} — {string.Join("; ", t.Reasons)}"));
         Block("Artık görülmeyen tehditler", d.ResolvedThreats.Select(t => t.Path));
-        Block("Yeni başlangıç öğeleri", d.NewPersistence.Select(p => $"{Labels.Text(p.Kind)}: {p.Name} — {p.Command}"));
-        Block("Komutu değişen başlangıç öğeleri", d.ChangedPersistence.Select(p => $"{Labels.Text(p.Kind)}: {p.Name} — {p.Command}"));
-        Block("Kaldırılmış başlangıç öğeleri", d.RemovedPersistence.Select(p => $"{Labels.Text(p.Kind)}: {p.Name}"));
+        Block("Yeni başlangıç öğeleri", d.NewPersistence.Select(p => $"{Labels.Text(p.Kind)}: {p.DisplayName} — {p.Command}"));
+        Block("Komutu değişen başlangıç öğeleri", d.ChangedPersistence.Select(p => $"{Labels.Text(p.Kind)}: {p.DisplayName} — {p.Command}"));
+        Block("Kaldırılmış başlangıç öğeleri", d.RemovedPersistence.Select(p => $"{Labels.Text(p.Kind)}: {p.DisplayName}"));
         DiffTitle.Text = $"{sel[0].StartedAt.ToLocalTime():dd.MM HH:mm} → {sel[1].StartedAt.ToLocalTime():dd.MM HH:mm}";
         DiffText.Text = sb.ToString();
         DiffPanel.Visibility = Visibility.Visible;

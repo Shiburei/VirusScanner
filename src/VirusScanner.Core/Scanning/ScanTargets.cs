@@ -1,3 +1,5 @@
+using System.IO.Enumeration;
+
 namespace VirusScanner.Core.Scanning;
 
 public static class ScanTargets
@@ -9,14 +11,16 @@ public static class ScanTargets
 
     static readonly EnumerationOptions Opts = new()
     {
-        RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint,
+        IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint,
     };
 
     /// <summary>Lazily yields unique files for a profile. <paramref name="skipDir"/> (the quarantine) is never entered.</summary>
     /// <param name="forCounting">Dedupe by 32-bit hash instead of full path: ~16 MB instead of hundreds of MB on a full scan.
     /// shortcut: a hash collision drops a file (~100 per million), fine for a progress total, never for the scan itself.</param>
+    /// <param name="onUnlisted">Called with a Turkish message for each folder that could not be listed; the rest is still yielded.</param>
     public static IEnumerable<string> Enumerate(ScanKind kind, string? customRoot, IEnumerable<string> extraFiles,
-        IEnumerable<string> extraDirs, string skipDir, bool forCounting = false)
+        IEnumerable<string> extraDirs, string skipDir, bool forCounting = false,
+        Action<string>? onUnlisted = null, Func<string, IEnumerable<(string Path, bool IsDir)>>? list = null)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenHash = new HashSet<int>();
@@ -42,10 +46,7 @@ public static class ScanTargets
         foreach (var (dir, execOnly) in roots)
         {
             if (!Directory.Exists(dir)) continue;
-            IEnumerable<string> files;
-            try { files = Directory.EnumerateFiles(dir, "*", Opts); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            foreach (var f in files)
+            foreach (var f in FilesBelow(dir, list ?? List, onUnlisted))
             {
                 if (execOnly && !ExecExtensions.Contains(Path.GetExtension(f))) continue;
                 if (Take(f)) yield return f;
@@ -53,6 +54,39 @@ public static class ScanTargets
         }
         if (kind == ScanKind.Custom && customRoot != null && File.Exists(customRoot) && Take(Path.GetFullPath(customRoot)))
             yield return Path.GetFullPath(customRoot);
+    }
+
+    static IEnumerable<(string Path, bool IsDir)> List(string dir) =>
+        new FileSystemEnumerable<(string, bool)>(dir, (ref FileSystemEntry e) => (e.ToSpecifiedFullPath(), e.IsDirectory), Opts);
+
+    /// <summary>Folder by folder: with RecurseSubdirectories one damaged folder would end the whole listing.</summary>
+    static IEnumerable<string> FilesBelow(string root, Func<string, IEnumerable<(string Path, bool IsDir)>> list, Action<string>? onUnlisted)
+    {
+        var dirs = new Queue<string>([root]);
+        while (dirs.TryDequeue(out var dir))
+        {
+            IEnumerator<(string Path, bool IsDir)>? entries = null;
+            try
+            {
+                while (true)
+                {
+                    try
+                    {
+                        entries ??= list(dir).GetEnumerator();
+                        if (!entries.MoveNext()) break;
+                    }
+                    catch (DirectoryNotFoundException) { break; } // deleted since its parent was listed
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        onUnlisted?.Invoke($"{dir}: klasör listelenemedi, içindekiler taranmadı ({e.Message})");
+                        break;
+                    }
+                    if (entries.Current.IsDir) dirs.Enqueue(entries.Current.Path);
+                    else yield return entries.Current.Path;
+                }
+            }
+            finally { entries?.Dispose(); }
+        }
     }
 
     public static IEnumerable<string> FixedDrives() =>
