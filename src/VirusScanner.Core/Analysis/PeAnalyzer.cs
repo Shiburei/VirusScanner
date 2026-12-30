@@ -1,4 +1,5 @@
 using PeNet;
+using PeNet.FileParser;
 
 namespace VirusScanner.Core.Analysis;
 
@@ -23,13 +24,14 @@ public static class PeAnalyzer
     {
         try
         {
-            if (!PeFile.TryParse(path, out var pe) || pe is null) return null;
-            var raw = File.ReadAllBytes(path);
+            using var fs = File.OpenRead(path);
+            var pe = new PeFile(new StreamFile(fs)); // reads only what it needs: whole programs in memory took gigabytes per scan
 
             var sections = (pe.ImageSectionHeaders ?? []).Select(s =>
             {
-                long start = s.PointerToRawData, len = Math.Min(s.SizeOfRawData, Math.Max(0, raw.Length - start));
-                var ent = len > 0 ? Entropy(raw.AsSpan((int)start, (int)len)) : 0;
+                long start = s.PointerToRawData, len = Math.Min(s.SizeOfRawData, Math.Max(0, fs.Length - start));
+                fs.Position = start;
+                var ent = len > 0 ? Entropy(fs, len) : 0;
                 return new PeSection(s.Name.TrimEnd('\0'), s.SizeOfRawData, Math.Round(ent, 2), ((uint)s.Characteristics & ImageScnMemExecute) != 0);
             }).ToList();
 
@@ -62,16 +64,19 @@ public static class PeAnalyzer
         }
     }
 
-    public static double Entropy(ReadOnlySpan<byte> data)
+    /// <summary>Of the next <paramref name="length"/> bytes, or up to the end when there are fewer.</summary>
+    public static double Entropy(Stream s, long length)
     {
-        if (data.IsEmpty) return 0;
         Span<long> counts = stackalloc long[256];
-        foreach (var b in data) counts[b]++;
-        double e = 0, n = data.Length;
+        var buf = new byte[64 * 1024];
+        long total = 0;
+        for (int n; total < length && (n = s.Read(buf, 0, (int)Math.Min(buf.Length, length - total))) > 0; total += n)
+            foreach (var b in buf.AsSpan(0, n)) counts[b]++;
+        double e = 0;
         foreach (var c in counts)
         {
             if (c == 0) continue;
-            var p = c / n;
+            var p = (double)c / total;
             e -= p * Math.Log2(p);
         }
         return e;
