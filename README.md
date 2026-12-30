@@ -71,7 +71,7 @@ Uygulama açılırken son güncelleme 24 saatten eskiyse şunlar güncellenir: C
 - VirusTotal API anahtarı DPAPI ile şifrelenip saklanır.
 
 ## Başka bir bilgisayarda kullanım
-1. Repodaki **Releases** bölümünden `VirusScanner-v<sürüm>-win-x64.zip` dosyasını indir. Repo private olduğu için GitHub hesabınla giriş yapmış olman gerekir. Exe imzasız olduğu için SmartScreen uyarısında **Ek bilgi → Yine de çalıştır** denir.
+1. Repodaki **Releases** bölümünden `VirusScanner-v<sürüm>-win-x64.zip` dosyasını indir. Exe imzasız olduğu için SmartScreen uyarısında **Ek bilgi → Yine de çalıştır** denir.
 2. Zip'i istediğin bir klasöre aç ve `VirusScanner.exe`'yi çalıştır. .NET kurmak gerekmez.
 3. Zip'te ClamAV ve YARA hazır gelir (`engines\clamav`, `engines\yara`). İlk açılışta uygulama kendini günceller: ClamAV imzaları (yaklaşık 110 MB), YARA kuralları, IP listeleri, MSRT ve KVRT iner.
 4. nmap ve diğer dış tarayıcılar zip'te yoktur; aşağıdaki gereksinimlere bak.
