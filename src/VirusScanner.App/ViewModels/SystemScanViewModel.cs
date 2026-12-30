@@ -68,6 +68,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCauses))] IReadOnlyList<CauseFilter> _causes = [];
     [ObservableProperty] CauseFilter? _cause;
     public bool HasCauses => Causes.Count > 0;
+    /// <summary>Says how many findings of the report are not listed because they need nothing more; null when all are listed.</summary>
+    [ObservableProperty] string? _handledNote;
     public ObservableCollection<Selectable<PersistenceEntry>> Persistence { get; } = [];
     public ObservableCollection<EngineRun> EngineRuns { get; } = [];
     public ObservableCollection<string> Unreadable { get; } = [];
@@ -179,7 +181,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
 
     void Clear()
     {
-        Cause = null; Causes = [];
+        Cause = null; Causes = []; HandledNote = null;
         Results.Clear(); Persistence.Clear(); EngineRuns.Clear(); Unreadable.Clear(); Report = null;
         ChangesTitle = null; Changes = [];
     }
@@ -281,12 +283,23 @@ public sealed partial class SystemScanViewModel : ObservableObject
     void Show(ScanReport r)
     {
         Report = r;
-        foreach (var t in r.Results) Results.Add(new(t));
-        var causes = r.Results.GroupBy(Labels.Cause).Select(g => new CauseFilter(g.Key, g.Count(), g.Key)).ToList();
-        if (causes.Count > 1) { Causes = [new("Tümü", r.Results.Count, null), .. causes]; Cause = Causes[0]; }
+        var handled = HandledFindings.Check(Services.Paths);
+        foreach (var t in r.Results.Where(t => !handled(t))) Results.Add(new(t));
+        RefreshFindings();
         foreach (var e in r.Persistence.OrderBy(e => e.Signature?.Status == SignatureStatus.Valid).ThenBy(e => e.Kind)) Persistence.Add(new(e));
         foreach (var e in r.EngineRuns) EngineRuns.Add(e);
         foreach (var u in r.Unreadable) Unreadable.Add(u);
+    }
+
+    /// <summary>Counts and filters again after findings have left the list; the chosen filter stays while it still has findings.</summary>
+    void RefreshFindings()
+    {
+        var chosen = Cause?.Cause;
+        var causes = Results.GroupBy(r => Labels.Cause(r.Item)).Select(g => new CauseFilter(g.Key, g.Count(), g.Key)).ToList();
+        Causes = causes.Count > 1 ? [new("Tümü", Results.Count, null), .. causes] : [];
+        Cause = Causes.FirstOrDefault(c => c.Cause == chosen) ?? Causes.FirstOrDefault();
+        var hidden = (Report?.Results.Count ?? 0) - Results.Count;
+        HandledNote = hidden <= 0 ? null : (Results.Count == 0 ? "Bekleyen bulgu kalmadı. " : "") + $"{hidden:N0} bulgu listelenmiyor: işlem yapılmış ya da dosyası artık yok.";
     }
 
     [RelayCommand]
@@ -347,30 +360,40 @@ public sealed partial class SystemScanViewModel : ObservableObject
             : "Bu dosyalar karantinaya alınacak. Karantinadan geri yüklenebilir.";
         if (!await Confirm(killFirst ? "Sonlandırılıp karantinaya alınsın mı?" : "Karantinaya alınsın mı?", text, sel.Select(s => s.Item.Path), killFirst ? "Sonlandır ve al" : "Karantinaya al")) return;
         var q = new Quarantine(Services.Paths);
+        int done = 0, pending = 0, critical = 0;
         foreach (var s in sel)
         {
             try
             {
                 if (killFirst)
                     foreach (var pid in ProcessKiller.PidsForImage(s.Item.Path))
-                        if (ProcessKiller.Kill(pid) == KillOutcome.RefusedCritical) s.Note = "Kritik süreç; sonlandırılmadı";
+                        if (ProcessKiller.Kill(pid) == KillOutcome.RefusedCritical) critical++;
                 var item = q.Add(s.Item.Path, s.Item.Detections.FirstOrDefault()?.ThreatName ?? FileAnalyzer.VerdictText(s.Item.Verdict));
-                s.Note = item.PendingDeleteOnReboot ? "Karantinada (orijinal yeniden başlatmada silinecek)" : "Karantinaya alındı";
-                s.IsSelected = false;
+                done++;
+                if (item.PendingDeleteOnReboot) pending++;
+                Results.Remove(s);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { s.Note = "Hata: " + e.Message; }
         }
-        Status = "Karantina işlemi bitti; ayrıntılar 'Durum' sütununda.";
+        RefreshFindings();
+        Status = $"{done} dosya karantinaya alındı."
+            + (pending > 0 ? $" {pending} tanesinin orijinali yeniden başlatınca silinecek." : "")
+            + (critical > 0 ? $" {critical} kritik Windows süreci sonlandırılmadı." : "")
+            + (done < sel.Count ? $" {sel.Count - done} dosya alınamadı; nedeni 'Durum' sütununda." : "");
     }
 
     [RelayCommand]
     async Task MarkFalsePositive()
     {
         var sel = Shown.Where(r => r.IsSelected && r.Item.Sha256 != null).ToList();
-        if (sel.Count == 0) return;
+        if (sel.Count == 0) { Status = "Yanlış pozitif olarak işaretlemek için hash'i bilinen en az bir dosya seç."; return; }
         if (!await Confirm("Yanlış pozitif olarak işaretlensin mi?", "Bu dosyaların hash'leri hariç tutma listesine eklenecek; sonraki taramalarda atlanacaklar.", sel.Select(s => s.Item.Path), "İşaretle")) return;
         var ex = new Exclusions(Services.Paths);
-        foreach (var s in sel) { ex.MarkFalsePositive(s.Item); s.Note = "Yanlış pozitif olarak işaretlendi"; s.IsSelected = false; }
+        foreach (var s in sel) ex.MarkFalsePositive(s.Item);
+        // The mark is for the content, so copies of the same file are done too.
+        foreach (var r in Results.Where(r => r.Item.Sha256 is { } h && ex.IsExcludedHash(h)).ToList()) Results.Remove(r);
+        RefreshFindings();
+        Status = $"{sel.Count} dosya yanlış pozitif olarak işaretlendi.";
     }
 
     [RelayCommand]

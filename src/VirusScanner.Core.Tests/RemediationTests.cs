@@ -123,6 +123,39 @@ public class QuarantineTests
     }
 }
 
+public class HandledFindingsTests
+{
+    [Fact]
+    public void Check_KnowsWhatTheUserDealtWith_AndKeepsTheRest()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        p.EnsureCreated();
+        var dir = Directory.CreateDirectory(t.File("scan")).FullName;
+        TargetResult Make(string name)
+        {
+            var f = Path.Combine(dir, name);
+            File.WriteAllText(f, name);
+            return new(f, Analysis.FileFacts.Sha256Of(f), Verdict.Suspicious, [], [], [], null);
+        }
+        var (open, marked, quarantined, gone) = (Make("a"), Make("b"), Make("c"), Make("d"));
+        TargetResult[] all = [open, marked, quarantined, gone, open with { Path = @"HKLM\Software\X", Sha256 = null }, open with { Path = @"C:\yok\a.zip->b.exe", Sha256 = null }];
+        Assert.DoesNotContain(all, HandledFindings.Check(p).Invoke);
+
+        new Scanning.Exclusions(p).MarkFalsePositive(marked);
+        var item = new Quarantine(p).Add(quarantined.Path, "x");
+        File.WriteAllText(quarantined.Path, "c"); // as when the original was in use and goes only at the next restart
+        File.Delete(gone.Path);
+        Assert.Equal([marked, quarantined, gone], all.Where(HandledFindings.Check(p)));
+
+        File.WriteAllText(quarantined.Path, "başka içerik"); // a new file at the old place is a new finding
+        Assert.False(HandledFindings.Check(p)(quarantined with { Sha256 = Analysis.FileFacts.Sha256Of(quarantined.Path) }));
+        File.Delete(quarantined.Path);
+        new Quarantine(p).Restore(item.Id);
+        Assert.False(HandledFindings.Check(p)(quarantined));
+    }
+}
+
 public class ProcessKillerTests
 {
     [Fact]

@@ -39,14 +39,8 @@ public partial class DashboardPage : UserControl
         RtDetail.Text = detail;
         RtOkText.Text = "Gerçek zamanlı koruma açık: " + detail;
 
-        ShowStatus(await Task.Run(() =>
-        {
-            var exclusions = new Exclusions(Services.Paths);
-            // Some scanners report a registry key or no path at all; only a real file can be seen to be gone.
-            bool Handled(TargetResult f) => f.Sha256 != null && exclusions.IsExcludedHash(f.Sha256)
-                || Path.IsPathFullyQualified(f.Path) && (!File.Exists(f.Path) && !Directory.Exists(f.Path) || exclusions.IsExcludedPath(f.Path));
-            return ScanHistory.Evaluate(Services.Reports.LoadAll(), Services.Updates.State.ClamAv, Handled, DateTimeOffset.Now);
-        }));
+        ShowStatus(await Task.Run(() => ScanHistory.Evaluate(Services.Reports.LoadAll(), Services.Updates.State.ClamAv,
+            Core.Remediation.HandledFindings.Check(Services.Paths), DateTimeOffset.Now)));
 
         EngineGrid.ItemsSource = await Task.Run(Inventory);
         UpdateStatus.Text = UpdateStatusText();
