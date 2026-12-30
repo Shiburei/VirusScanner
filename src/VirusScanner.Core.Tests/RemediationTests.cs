@@ -234,6 +234,8 @@ public class HandledFindingsTests
         var drive = "QWXYZ".Select(c => $@"{c}:\").First(d => !Directory.Exists(d));
         var finding = new TargetResult(drive + "a.exe", "ab", Verdict.Malicious, [], [], [], null);
         Assert.False(HandledFindings.Check(p)(finding));
+        Assert.True(HandledFindings.IsDisconnected(finding));
+        Assert.DoesNotContain([finding with { Path = t.File("yok.exe") }, finding with { Path = "MSRT" }, finding with { Path = @"HKLM\Software\X" }], HandledFindings.IsDisconnected);
 
         var item = new QuarantineItem(Guid.NewGuid(), finding.Path, "ab", "x", DateTimeOffset.Now, null, false);
         JsonStore.Save(Path.Combine(p.Quarantine, item.Id + ".json"), item);

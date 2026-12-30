@@ -124,9 +124,13 @@ public sealed class SystemScanner(
         {
             Report("Başlangıçta çalışanlar ve süreçler toplanıyor");
             var extraDirs = extraQuickDirs?.Invoke() ?? [];
+            List<string>? leftOver = []; // null: could not be read, so this scan must not replace it
+            if (req.Kind == ScanKind.Flash)
+                try { leftOver = JsonStore.Load<List<string>>(LeftOverFile, () => []); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { leftOver = null; }
             // ClamAV needs several seconds to load its signatures, so it starts while the targets are collected.
             var starting = Task.Run(() => startFileEngines(req, ct), CancellationToken.None);
-            IReadOnlyList<string> changed = [], leftOver = req.Kind == ScanKind.Flash ? JsonStore.Load<List<string>>(LeftOverFile, () => []) : [];
+            IReadOnlyList<string> changed = [];
             try
             {
                 await Task.WhenAll(
@@ -145,10 +149,10 @@ public sealed class SystemScanner(
             {
                 if (req.Kind == ScanKind.Flash)
                     engineRuns.Add(new("Şimşek tarama", EngineStatus.Ok, [], null, $"{baseline!.Value.ToLocalTime():dd.MM.yyyy HH:mm} sonrasında değişen {changed.Count:N0} dosya"
-                        + (leftOver.Count > 0 ? $" ve o taramada okunamayan ya da yarım kalan {leftOver.Count:N0} dosya" : "")));
+                        + (leftOver is { Count: > 0 } ? $" ve o taramada okunamayan ya da yarım kalan {leftOver.Count:N0} dosya" : "")));
                 var clean = new CleanCache(p, Time);
                 foreach (var m in set.Missing) engineRuns.Add(new(m.Split(' ')[0], EngineStatus.Skipped, [], null, m));
-                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).Concat(changed).Concat(leftOver).ToList();
+                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).Concat(changed).Concat(leftOver ?? []).ToList();
                 var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine, onUnlisted: unlisted.Add, list: ListDir);
 
                 // The scan queue holds at most 10,000 files, so it cannot tell the total; a separate pass only counts names.
@@ -255,7 +259,7 @@ public sealed class SystemScanner(
                             e.RemembersClean && clean.Hits > 0 ? $"{clean.Hits:N0} dosya son {CleanCache.MaxAge.Days} günde tarandığı için yeniden taranmadı" : null));
                 // A Quick scan leaves most folders out, so it only sets the first baseline. Nothing moves it unless both engines saw every file.
                 if ((req.Kind is ScanKind.Full or ScanKind.Flash || req.Kind == ScanKind.Quick && baseline is null)
-                    && req.Engines.Contains("ClamAV") && req.Engines.Contains("YARA") && set.Missing.Count == 0 && failedEngines.IsEmpty)
+                    && req.Engines.Contains("ClamAV") && req.Engines.Contains("YARA") && set.Missing.Count == 0 && failedEngines.IsEmpty && leftOver is not null)
                 {
                     try
                     {

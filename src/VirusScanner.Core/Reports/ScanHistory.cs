@@ -51,10 +51,12 @@ public static class ScanHistory
     }
 
     /// <param name="handled">True for a finding the user already dealt with (file gone, or marked as a false positive).</param>
+    /// <param name="disconnected">True for a finding on a drive that is not there now: no danger at the moment, so it comes last.</param>
     public static PcStatus Evaluate(IReadOnlyList<(string Path, ScanReport Report)> newestFirst, DateTimeOffset? signatures,
-        Func<TargetResult, bool> handled, DateTimeOffset now)
+        Func<TargetResult, bool> handled, DateTimeOffset now, Func<TargetResult, bool>? disconnected = null)
     {
-        var open = Findings(newestFirst).Where(f => !handled(f.Finding)).DistinctBy(f => f.Finding.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        var all = Findings(newestFirst).Where(f => !handled(f.Finding)).DistinctBy(f => f.Finding.Path, StringComparer.OrdinalIgnoreCase).ToLookup(f => disconnected?.Invoke(f.Finding) == true);
+        var (open, away) = (all[false].ToList(), all[true].ToList());
         var last = newestFirst.Select(x => x.Report).FirstOrDefault(r => IsPcScan(r) && r.Kind != ScanKind.Custom && IsComplete(r));
         var lastWide = newestFirst.Select(x => x.Report).FirstOrDefault(r => r.Kind is ScanKind.Quick or ScanKind.Full && IsComplete(r));
         var lastText = last is null ? "Henüz tamamlanmış bir tarama yok." : $"Son tarama: {ReportInfo.Text(last.Kind)}, {Ago(now - last.StartedAt)}.";
@@ -72,6 +74,9 @@ public static class ScanHistory
                 (signatures is null ? "Henüz hiç güncellenmedi. " : $"Son güncelleme: {Ago(now - signatures.Value)}. ") + lastText, PcAction.Update);
         if (now - lastWide.StartedAt > ScanMaxAge)
             return new(PcLevel.Attention, "Yeni bir tarama zamanı", $"Son Hızlı veya Tam tarama: {Ago(now - lastWide.StartedAt)}. Eski dosyalar yeni imzalarla yeniden kontrol edilmeli.", PcAction.QuickScan);
+        if (away.Count > 0)
+            return new(PcLevel.Attention, $"{away.Count} bulgu takılı olmayan bir diskte",
+                $"Diski takıp dosyaları karantinaya al. Disk artık sende değilse tamamlanan bir Tam tarama bu uyarıyı kapatır. {lastText}", PcAction.ShowFindings, away[0].ReportPath);
         return new(PcLevel.Ok, "Bilinen bir tehdit yok", lastText, PcAction.FlashScan);
     }
 

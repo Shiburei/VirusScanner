@@ -32,6 +32,20 @@ public class ScanHistoryTests
     }
 
     [Fact]
+    public void Status_FindingOnADriveThatIsNotConnected_IsNoDanger_AndComesLast()
+    {
+        PcStatus Pick(DateTimeOffset signatures, params (string, ScanReport)[] scans) =>
+            ScanHistory.Evaluate(scans, signatures, _ => false, Now, disconnected: f => f.Path.StartsWith("Q:"));
+        var usb = R(ScanKind.Custom, 3, [Hit(@"Q:\x.exe")]);
+        var s = Pick(Now, R(ScanKind.Quick, 1), usb);
+        Assert.Equal((PcLevel.Attention, PcAction.ShowFindings, "Custom-3"), (s.Level, s.Action, s.ReportPath));
+        Assert.Contains("takılı olmayan", s.Title);
+        Assert.Equal(PcAction.Update, Pick(Now.AddDays(-4), R(ScanKind.Quick, 1), usb).Action);
+        Assert.StartsWith("1 tehdit", Pick(Now, R(ScanKind.Quick, 1, [Hit(@"C:\y.exe")]), usb).Title);
+        Assert.Equal(PcLevel.Ok, Pick(Now, R(ScanKind.Full, 1), usb).Level);
+    }
+
+    [Fact]
     public void Status_FindingWithoutAPath_LastsUntilThatToolRunsAgain()
     {
         EngineRun msrt = new("MSRT", EngineStatus.Ok, [], null, null);

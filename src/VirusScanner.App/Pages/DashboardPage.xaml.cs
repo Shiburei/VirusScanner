@@ -40,7 +40,7 @@ public partial class DashboardPage : UserControl
         RtOkText.Text = "Gerçek zamanlı koruma açık: " + detail;
 
         ShowStatus(await Task.Run(() => ScanHistory.Evaluate(Services.Reports.LoadAll(), Services.Updates.State.ClamAv,
-            Core.Remediation.HandledFindings.Check(Services.Paths), DateTimeOffset.Now)));
+            Core.Remediation.HandledFindings.Check(Services.Paths), DateTimeOffset.Now, Core.Remediation.HandledFindings.IsDisconnected)));
 
         EngineGrid.ItemsSource = await Task.Run(Inventory);
         UpdateStatus.Text = UpdateStatusText();

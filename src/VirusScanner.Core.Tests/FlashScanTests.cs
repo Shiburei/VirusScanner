@@ -102,6 +102,34 @@ public class FlashScanTests
     }
 
     [Fact]
+    public async Task Flash_WhenTheLeftOverListCannotBeRead_StillScans_AndKeepsItForTheNextTime()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        var old = Path.Combine(root, "old.exe");
+        File.WriteAllText(old, "x");
+        Thread.Sleep(50);
+        var (baseline, leftOver) = (Path.Combine(p.Data, "flash-baseline.json"), Path.Combine(p.Data, "flash-leftover.json"));
+        JsonStore.Save(baseline, DateTimeOffset.UtcNow);
+        JsonStore.Save(leftOver, new List<string> { old });
+
+        async Task<List<string>> Scan()
+        {
+            var e = new FakeEngine();
+            var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([e], [])), [], null, () => [], () => []) { FlashRoots = [root] };
+            await s.RunAsync(new(ScanKind.Flash, null, new HashSet<string> { "ClamAV", "YARA" }), NoProgress, new PauseGate(), CancellationToken.None);
+            return e.Seen;
+        }
+
+        var before = File.ReadAllText(baseline);
+        // Others may replace the file but not read it, so a scan that overwrites the list is noticed.
+        using (new FileStream(leftOver, FileMode.Open, FileAccess.Read, FileShare.Delete)) Assert.Empty(await Scan());
+        Assert.Equal(before, File.ReadAllText(baseline));
+        Assert.Equal([old], await Scan());
+    }
+
+    [Fact]
     public async Task Flash_WithoutBaseline_RunsAsQuick_AndACancelledScanSetsNone()
     {
         using var t = TestUtil.TempDir();

@@ -99,16 +99,16 @@ public sealed class Quarantine(AppPaths p, PendingDeletes? pendingDeletes = null
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.WriteAllBytes(target, plain);
-        }
-        if (!intact && item.Sddl != null)
-        {
-            try
+            if (item.Sddl != null)
             {
-                var sec = new FileSecurity();
-                sec.SetSecurityDescriptorSddlForm(item.Sddl, AccessControlSections.Access);
-                new FileInfo(target).SetAccessControl(sec);
+                try
+                {
+                    var sec = new FileSecurity();
+                    sec.SetSecurityDescriptorSddlForm(item.Sddl, AccessControlSections.Access);
+                    new FileInfo(target).SetAccessControl(sec);
+                }
+                catch (Exception e) when (e is UnauthorizedAccessException or IOException or ArgumentException or PrivilegeNotHeldException) { /* bytes are back; ACL is best effort */ }
             }
-            catch (Exception e) when (e is UnauthorizedAccessException or IOException or ArgumentException or PrivilegeNotHeldException) { /* bytes are back; ACL is best effort */ }
         }
         File.Delete(Blob(id));
         File.Delete(Meta(id));

@@ -15,7 +15,7 @@ public static class HandledFindings
             || quarantined[f.Path].Any(sha => (f.Sha256 is null || sha.Equals(f.Sha256, StringComparison.OrdinalIgnoreCase)) && !CameBack(f.Path, sha))
             // Some scanners report a registry key, no path, or a file inside an archive ("a.zip->b.exe"); only a real file can be seen to be gone.
             || Path.IsPathFullyQualified(f.Path) && !f.Path.Contains('>')
-                && (IsGone(f.Path) || exclusions.IsExcludedPath(f.Path));
+                && (!File.Exists(f.Path) && !Directory.Exists(f.Path) && !IsDisconnected(f) || exclusions.IsExcludedPath(f.Path));
 
         // A file that was in use stays on the disk until the next restart; any other one with this content was put there again.
         bool CameBack(string path, string sha)
@@ -26,6 +26,6 @@ public static class HandledFindings
         }
     }
 
-    /// <summary>A drive that is not connected says nothing about its files.</summary>
-    static bool IsGone(string path) => !File.Exists(path) && !Directory.Exists(path) && Directory.Exists(Path.GetPathRoot(path));
+    /// <summary>True when the finding is a file on a drive that is not there now, which says nothing about the file.</summary>
+    public static bool IsDisconnected(TargetResult f) => Path.IsPathFullyQualified(f.Path) && !Directory.Exists(Path.GetPathRoot(f.Path));
 }

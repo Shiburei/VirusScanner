@@ -76,6 +76,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [ObservableProperty] string? _changesTitle;
     [ObservableProperty] IReadOnlyList<string> _changes = [];
 
+    const string NotSaved = "Kaydedilmiş bir rapor yok.";
     PauseGate? _pause;
     CancellationTokenSource? _cts;
 
@@ -198,6 +199,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
         IsRunning = true; IsPaused = false; Status = "";
         CloseSettings();
         Clear();
+        ReportJsonPath = null; // if this scan cannot be saved, nothing may open or replace the report of the last one
         _pause = new PauseGate();
         _cts = new CancellationTokenSource();
         var p = Services.Paths;
@@ -255,7 +257,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
     [RelayCommand]
     async Task RescanAsync()
     {
-        if (IsRunning || Report is not { } before || ReportJsonPath is not { } json) return;
+        if (IsRunning || Report is not { } before) return;
+        if (ReportJsonPath is not { } json) { Status = NotSaved; return; }
         IsRunning = true; IsPaused = false; Status = "";
         CloseSettings();
         _pause = new PauseGate();
@@ -323,6 +326,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
     void OpenReport()
     {
         if (ReportJsonPath != null) Services.OpenUnelevated(Path.ChangeExtension(ReportJsonPath, ".html"));
+        else Status = NotSaved;
     }
 
     partial void OnCauseChanged(CauseFilter? value) => ResultsView.Refresh();

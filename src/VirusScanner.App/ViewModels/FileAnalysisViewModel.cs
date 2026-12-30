@@ -107,7 +107,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
     {
         if (IsBusy) return;
         IsBusy = true;
-        Report = null;
+        (Report, ReportJsonPath) = (null, null);
         try
         {
             if (!EnginesInUse.IsWarm) Status = "ClamAV imzaları yükleniyor… (10–30 sn)";
@@ -149,6 +149,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
     void OpenReport()
     {
         if (ReportJsonPath != null) Services.OpenUnelevated(Path.ChangeExtension(ReportJsonPath, ".html"));
+        else Status = "Kaydedilmiş bir rapor yok.";
     }
 
     [RelayCommand]
