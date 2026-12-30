@@ -57,7 +57,7 @@ public partial class QuarantinePage : UserControl
         foreach (var i in sel)
         {
             try { done.Add(_q.Restore(i.Id)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { done.Add($"Hata ({i.OriginalPath}): {ex.Message}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException) { done.Add($"Hata ({i.OriginalPath}): {ex.Message}"); }
         }
         Status.Text = "Geri yüklendi: " + string.Join(", ", done);
         Refresh();

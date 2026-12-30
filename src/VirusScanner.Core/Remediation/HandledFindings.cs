@@ -6,15 +6,26 @@ namespace VirusScanner.Core.Remediation;
 public static class HandledFindings
 {
     /// <summary>Reads the exclusions and the quarantine once, so ask for a new check after either has changed.</summary>
-    public static Func<TargetResult, bool> Check(AppPaths p)
+    public static Func<TargetResult, bool> Check(AppPaths p, PendingDeletes? pendingDeletes = null)
     {
         var exclusions = new Exclusions(p);
-        // A file that was in use stays on the disk until the next restart, so "gone" alone does not cover the quarantine.
+        var pending = pendingDeletes ?? new();
         var quarantined = new Quarantine(p).List().ToLookup(i => i.OriginalPath, i => i.Sha256, StringComparer.OrdinalIgnoreCase);
         return f => f.Sha256 != null && exclusions.IsExcludedHash(f.Sha256)
-            || quarantined[f.Path].Any(sha => f.Sha256 is null || sha.Equals(f.Sha256, StringComparison.OrdinalIgnoreCase))
+            || quarantined[f.Path].Any(sha => (f.Sha256 is null || sha.Equals(f.Sha256, StringComparison.OrdinalIgnoreCase)) && !CameBack(f.Path, sha))
             // Some scanners report a registry key, no path, or a file inside an archive ("a.zip->b.exe"); only a real file can be seen to be gone.
             || Path.IsPathFullyQualified(f.Path) && !f.Path.Contains('>')
-                && (!File.Exists(f.Path) && !Directory.Exists(f.Path) || exclusions.IsExcludedPath(f.Path));
+                && (IsGone(f.Path) || exclusions.IsExcludedPath(f.Path));
+
+        // A file that was in use stays on the disk until the next restart; any other one with this content was put there again.
+        bool CameBack(string path, string sha)
+        {
+            if (!File.Exists(path) || pending.Contains(path)) return false;
+            try { return Analysis.FileFacts.Sha256Of(path).Equals(sha, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+        }
     }
+
+    /// <summary>A drive that is not connected says nothing about its files.</summary>
+    static bool IsGone(string path) => !File.Exists(path) && !Directory.Exists(path) && Directory.Exists(Path.GetPathRoot(path));
 }

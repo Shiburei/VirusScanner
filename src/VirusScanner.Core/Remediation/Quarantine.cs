@@ -13,8 +13,12 @@ public sealed record QuarantineItem(Guid Id, string OriginalPath, string Sha256,
 /// The key is fixed and public: the goal is that the file cannot run and other AVs do not re-detect it, not secrecy.
 /// shortcut: whole file is held in memory; fine up to a few hundred MB, stream it if huge files must be quarantined.
 /// </summary>
-public sealed class Quarantine(AppPaths p)
+public sealed class Quarantine(AppPaths p, PendingDeletes? pendingDeletes = null)
 {
+    /// <summary>The largest array .NET allows, less nonce and tag.</summary>
+    static readonly long MaxSize = Array.MaxLength - 28;
+    static readonly string EventLogs = Path.Combine(Environment.SystemDirectory, "winevt", "Logs") + "\\";
+    readonly PendingDeletes _pending = pendingDeletes ?? new();
     static readonly byte[] Key = SHA256.HashData(Encoding.ASCII.GetBytes("VirusScanner-quarantine-v1"));
 
     string Blob(Guid id) => Path.Combine(p.Quarantine, id + ".qbin");
@@ -24,9 +28,13 @@ public sealed class Quarantine(AppPaths p)
     {
         Directory.CreateDirectory(p.Quarantine);
         path = Path.GetFullPath(path);
+        // Always in use, so only the restart would delete it, with everything Windows has logged until then.
+        if (path.StartsWith(EventLogs, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Bu bir Windows olay günlüğü; çalıştırılamaz ve silinirse kayıtlar kaybolur. Karantinaya alınmadı. Bir daha listelenmesin istersen klasörünü Ayarlar'dan hariç tut.");
         byte[] plain;
         using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
+            if (fs.Length > MaxSize) throw new IOException("Dosya karantina için çok büyük (sınır yaklaşık 2 GB); dosyaya dokunulmadı.");
             plain = new byte[fs.Length];
             fs.ReadExactly(plain);
         }
@@ -71,14 +79,28 @@ public sealed class Quarantine(AppPaths p)
             .OrderByDescending(i => i.QuarantinedAt).ToList();
     }
 
-    /// <summary>Restores to the original path, or "name (geri yüklendi).ext" if something already lives there. Returns the written path.</summary>
+    /// <summary>
+    /// Restores to the original path, or "name (geri yüklendi).ext" if something else already lives there. Returns the path of the file.
+    /// A file that was in use may still be there, waiting to be deleted at the next restart; that is cancelled.
+    /// </summary>
     public string Restore(Guid id)
     {
         var item = JsonStore.Load<QuarantineItem?>(Meta(id), () => null) ?? throw new FileNotFoundException("Karantina kaydı yok", Meta(id));
-        var target = FreeName(item.OriginalPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllBytes(target, Decrypt(File.ReadAllBytes(Blob(id))));
-        if (item.Sddl != null)
+        var plain = Decrypt(File.ReadAllBytes(Blob(id)));
+        if (_pending.Contains(item.OriginalPath))
+        {
+            _pending.Cancel(item.OriginalPath);
+            foreach (var i in List().Where(i => i.PendingDeleteOnReboot && i.OriginalPath.Equals(item.OriginalPath, StringComparison.OrdinalIgnoreCase)))
+                JsonStore.Save(Meta(i.Id), i with { PendingDeleteOnReboot = false });
+        }
+        var intact = HasContent(item.OriginalPath, item.Sha256);
+        var target = intact ? item.OriginalPath : FreeName(item.OriginalPath);
+        if (!intact)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllBytes(target, plain);
+        }
+        if (!intact && item.Sddl != null)
         {
             try
             {
@@ -97,6 +119,13 @@ public sealed class Quarantine(AppPaths p)
     {
         if (File.Exists(Blob(id))) File.Delete(Blob(id));
         if (File.Exists(Meta(id))) File.Delete(Meta(id));
+    }
+
+    /// <summary>False also when the file cannot be read.</summary>
+    static bool HasContent(string path, string sha256)
+    {
+        try { return File.Exists(path) && Analysis.FileFacts.Sha256Of(path) == sha256; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     static string FreeName(string path)
@@ -122,9 +151,12 @@ public sealed class Quarantine(AppPaths p)
 
     static byte[] Decrypt(byte[] blob)
     {
+        const string damaged = "Karantina dosyası bozuk; geri yüklenemiyor.";
+        if (blob.Length < 28) throw new IOException(damaged);
         var plain = new byte[blob.Length - 28];
         using var aes = new AesGcm(Key, 16);
-        aes.Decrypt(blob.AsSpan(0, 12), blob.AsSpan(28), blob.AsSpan(12, 16), plain);
+        try { aes.Decrypt(blob.AsSpan(0, 12), blob.AsSpan(28), blob.AsSpan(12, 16), plain); }
+        catch (CryptographicException e) { throw new IOException(damaged, e); }
         return plain;
     }
 

@@ -220,6 +220,8 @@ public sealed partial class SystemScanViewModel : ObservableObject
             Status = report.Cancelled ? "Tarama iptal edildi; o ana kadarki sonuçlar gösteriliyor." : $"Bitti: {report.Results.Count} bulgu.";
             if (ScanHistory.Unfinished(report) is { } w) Status += $" {w} Ayrıntı 'Motorlar' sekmesinde.";
         }
+        // Here and not in the callers: the dashboard and the context menu start a scan without waiting for it, so nobody would see the error.
+        catch (Exception e) { Phase = "Tarama tamamlanamadı"; Status = "Tarama hatayla durdu: " + e.Message; }
         finally { EndProgress(); }
     }
 
@@ -373,7 +375,7 @@ public sealed partial class SystemScanViewModel : ObservableObject
                 if (item.PendingDeleteOnReboot) pending++;
                 Results.Remove(s);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { s.Note = "Hata: " + e.Message; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or OutOfMemoryException) { s.Note = "Hata: " + e.Message; }
         }
         RefreshFindings();
         Status = $"{done} dosya karantinaya alındı."

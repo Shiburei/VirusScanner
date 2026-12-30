@@ -110,6 +110,75 @@ public class QuarantineTests
         Assert.Empty(Directory.GetFiles(Path.Combine(t.File("app"), "quarantine")));
     }
 
+    [Fact]
+    public void Add_RefusesAFileTooLargeForMemory_AndLeavesIt()
+    {
+        var (t, q) = Make();
+        using var _ = t;
+        var f = Path.Combine(Directory.CreateDirectory(t.File("scan")).FullName, "big.bin");
+        using (var fs = File.Create(f)) fs.SetLength(3L << 30); // allocated, never written
+        Assert.Contains("çok büyük", Assert.Throws<IOException>(() => q.Add(f, "x")).Message);
+        Assert.True(File.Exists(f));
+        Assert.Empty(q.List());
+    }
+
+    [Fact]
+    public void Add_RefusesWindowsEventLogs()
+    {
+        var (t, q) = Make();
+        using var _ = t;
+        // A name that does not exist: a real log must never depend on this test passing.
+        var log = Path.Combine(Environment.SystemDirectory, "winevt", "Logs", "VirusScannerTest-yok.evtx");
+        Assert.Contains("olay günlüğü", Assert.Throws<IOException>(() => q.Add(log, "x")).Message);
+    }
+
+    [Theory]
+    [InlineData(5)] // shorter than the header
+    [InlineData(null)] // one changed byte
+    public void Restore_DamagedItem_IsAnIoError_AndKeepsTheRecord(int? length)
+    {
+        var (t, q) = Make();
+        using var _ = t;
+        var f = Path.Combine(Directory.CreateDirectory(t.File("scan")).FullName, "a.txt");
+        File.WriteAllText(f, "x");
+        var item = q.Add(f, "x");
+        var blob = Path.Combine(t.File("app"), "quarantine", item.Id + ".qbin");
+        var bytes = File.ReadAllBytes(blob);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(blob, bytes[..(length ?? bytes.Length)]);
+        Assert.Contains("bozuk", Assert.Throws<IOException>(() => q.Restore(item.Id)).Message);
+        Assert.False(File.Exists(f));
+        Assert.Single(q.List());
+    }
+
+    [Theory]
+    [InlineData("x", null)] // the original is still there: nothing to write
+    [InlineData("daha yeni", "a (geri yüklendi).txt")]
+    public void Restore_CancelsThePendingDelete_AndKeepsTheOriginal(string onDisk, string? copy)
+    {
+        using var t = TestUtil.TempDir();
+        using var reg = new TestPendingDeletes();
+        var p = new AppPaths(t.File("app"));
+        var q = new Quarantine(p, reg.Pending);
+        var f = Path.Combine(Directory.CreateDirectory(t.File("scan")).FullName, "a.txt");
+        File.WriteAllText(f, "x");
+        var item = q.Add(f, "x");
+        // As when the original was in use: it is still on the disk and goes at the next restart.
+        File.WriteAllText(f, onDisk);
+        JsonStore.Save(Path.Combine(p.Quarantine, item.Id + ".json"), item with { PendingDeleteOnReboot = true });
+        var other = item with { Id = Guid.NewGuid(), PendingDeleteOnReboot = true };
+        File.Copy(Path.Combine(p.Quarantine, item.Id + ".qbin"), Path.Combine(p.Quarantine, other.Id + ".qbin"));
+        JsonStore.Save(Path.Combine(p.Quarantine, other.Id + ".json"), other);
+        string[] foreign = [@"\??\C:\baska.tmp", "", @"\??\" + f + ".old", "", @"\??\" + f, @"!\??\C:\yeni.txt"];
+        reg.Set([@"*1\??\" + f, "", .. foreign, @"\??\" + f.ToUpperInvariant(), ""]);
+
+        Assert.Equal(copy is null ? f : Path.Combine(t.File("scan"), copy), q.Restore(item.Id));
+        Assert.Equal(foreign, reg.Get()); // other programs' entries stay, also a rename of the same file
+        Assert.Equal(onDisk, File.ReadAllText(f));
+        Assert.Equal(copy is null ? 1 : 2, Directory.GetFiles(t.File("scan")).Length);
+        Assert.False(Assert.Single(q.List()).PendingDeleteOnReboot);
+    }
+
     [Fact, Trait("Category", "Admin")]
     public void Add_LockedFile_PendingReboot()
     {
@@ -123,12 +192,60 @@ public class QuarantineTests
     }
 }
 
+/// <summary>Stands in for the list Windows keeps under HKLM, so no test touches the real one.</summary>
+sealed class TestPendingDeletes : IDisposable
+{
+    readonly string _key = $@"Software\VirusScannerTest\{Guid.NewGuid():N}";
+    readonly RegistryKey _k;
+    public TestPendingDeletes() { _k = Registry.CurrentUser.CreateSubKey(_key); Pending = new(Registry.CurrentUser, _key); }
+    public PendingDeletes Pending { get; }
+    public void Set(string[] entries) => _k.SetValue("PendingFileRenameOperations", entries, RegistryValueKind.MultiString);
+    public string[]? Get() => _k.GetValue("PendingFileRenameOperations") as string[];
+    public void Dispose() { _k.Dispose(); Registry.CurrentUser.DeleteSubKeyTree(_key, false); }
+}
+
 public class HandledFindingsTests
 {
+    [Fact]
+    public void QuarantinedFileThatCameBack_IsListedAgain_ButNotForOtherContent()
+    {
+        using var t = TestUtil.TempDir();
+        using var reg = new TestPendingDeletes();
+        var p = new AppPaths(t.File("app"));
+        var f = Path.Combine(Directory.CreateDirectory(t.File("scan")).FullName, "a.exe");
+        File.WriteAllText(f, "x");
+        var finding = new TargetResult(f, Analysis.FileFacts.Sha256Of(f), Verdict.Malicious, [], [], [], null);
+        new Quarantine(p, reg.Pending).Add(f, "x");
+        bool Handled(TargetResult r) => HandledFindings.Check(p, reg.Pending)(r);
+        Assert.True(Handled(finding));
+
+        File.WriteAllText(f, "x");
+        Assert.False(Handled(finding));
+        Assert.False(Handled(finding with { Sha256 = null }));
+        File.WriteAllText(f, "temiz sürüm"); // a new version in its place does not bring the old finding back
+        Assert.True(Handled(finding));
+    }
+
+    [Fact]
+    public void FindingOnADriveThatIsNotConnected_IsNotGone_UnlessItIsInQuarantine()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var drive = "QWXYZ".Select(c => $@"{c}:\").First(d => !Directory.Exists(d));
+        var finding = new TargetResult(drive + "a.exe", "ab", Verdict.Malicious, [], [], [], null);
+        Assert.False(HandledFindings.Check(p)(finding));
+
+        var item = new QuarantineItem(Guid.NewGuid(), finding.Path, "ab", "x", DateTimeOffset.Now, null, false);
+        JsonStore.Save(Path.Combine(p.Quarantine, item.Id + ".json"), item);
+        File.WriteAllText(Path.Combine(p.Quarantine, item.Id + ".qbin"), "");
+        Assert.True(HandledFindings.Check(p)(finding));
+    }
+
     [Fact]
     public void Check_KnowsWhatTheUserDealtWith_AndKeepsTheRest()
     {
         using var t = TestUtil.TempDir();
+        using var reg = new TestPendingDeletes();
         var p = new AppPaths(t.File("app"));
         p.EnsureCreated();
         var dir = Directory.CreateDirectory(t.File("scan")).FullName;
@@ -145,8 +262,9 @@ public class HandledFindingsTests
         new Scanning.Exclusions(p).MarkFalsePositive(marked);
         var item = new Quarantine(p).Add(quarantined.Path, "x");
         File.WriteAllText(quarantined.Path, "c"); // as when the original was in use and goes only at the next restart
+        reg.Set([@"\??\" + quarantined.Path, ""]);
         File.Delete(gone.Path);
-        Assert.Equal([marked, quarantined, gone], all.Where(HandledFindings.Check(p)));
+        Assert.Equal([marked, quarantined, gone], all.Where(HandledFindings.Check(p, reg.Pending)));
 
         File.WriteAllText(quarantined.Path, "başka içerik"); // a new file at the old place is a new finding
         Assert.False(HandledFindings.Check(p)(quarantined with { Sha256 = Analysis.FileFacts.Sha256Of(quarantined.Path) }));
@@ -206,6 +324,37 @@ public class PersistenceRemoverTests
             Assert.Empty(remover.List());
         }
         finally { Registry.CurrentUser.DeleteSubKeyTree(TestRoot, false); }
+    }
+
+    [Fact]
+    public void Remove_WhenTheUndoRecordCannotBeSaved_ChangesNothing()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.Path);
+        Directory.CreateDirectory(Path.Combine(p.Data, "removals.json")); // a folder in its place, so saving fails
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(TestRoot);
+            k.SetValue("Evil", "evil.exe");
+            k.SetValue("Shell", "evil.exe");
+            var remover = new PersistenceRemover(p);
+            foreach (var (kind, name) in new[] { (PersistenceKind.RunKey, "Evil"), (PersistenceKind.Winlogon, "Shell") })
+            {
+                var e = Record.Exception(() => remover.Remove(new(kind, @"HKCU\" + TestRoot, name, "evil.exe", null, null)));
+                Assert.True(e is IOException or UnauthorizedAccessException, e?.ToString());
+                Assert.Equal("evil.exe", k.GetValue(name));
+            }
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(TestRoot, false); }
+    }
+
+    [Fact]
+    public void Remove_WhenItFails_LeavesNoRecord()
+    {
+        using var t = TestUtil.TempDir();
+        var remover = new PersistenceRemover(new AppPaths(t.Path));
+        Assert.Throws<InvalidOperationException>(() => remover.Remove(new(PersistenceKind.ScheduledTask, "l", @"\VirusScannerTest-yok", "c", null, null)));
+        Assert.Empty(remover.List());
     }
 
     [Fact]

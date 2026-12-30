@@ -30,8 +30,17 @@ public sealed class PersistenceRemover(AppPaths p)
 
     public RemovalRecord Remove(PersistenceEntry e)
     {
-        string action;
-        string? backup = null;
+        // Saved before anything is changed: without the record nothing can be undone.
+        RemovalRecord Change(string action, string? backup, Action change)
+        {
+            var before = List().ToList();
+            var rec = new RemovalRecord(Guid.NewGuid(), e, action, backup, DateTimeOffset.Now);
+            Save([.. before, rec]);
+            try { change(); }
+            catch { Save(before); throw; }
+            return rec;
+        }
+
         switch (e.Kind)
         {
             case PersistenceKind.RunKey:
@@ -39,63 +48,41 @@ public sealed class PersistenceRemover(AppPaths p)
             {
                 var valueName = e.Kind == PersistenceKind.Ifeo ? "Debugger" : e.Name;
                 using var k = OpenKey(e.Location, writable: true);
-                backup = k.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
-                var kind = k.GetValueKind(valueName);
-                k.DeleteValue(valueName, throwOnMissingValue: false);
-                backup = JsonSerializer.Serialize(new RegBackup(valueName, backup, kind));
-                action = "Kayıt defteri değeri silindi";
-                break;
+                var old = k.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                return Change("Kayıt defteri değeri silindi", JsonSerializer.Serialize(new RegBackup(valueName, old, k.GetValueKind(valueName))),
+                    () => k.DeleteValue(valueName, throwOnMissingValue: false));
             }
             case PersistenceKind.Winlogon:
             {
                 // Deleting Shell/Userinit would break logon: put the Windows default back instead.
                 using var k = OpenKey(e.Location, writable: true);
                 var old = k.GetValue(e.Name) as string;
-                k.SetValue(e.Name, WinlogonDefaults.GetValueOrDefault(e.Name, ""), RegistryValueKind.String);
-                backup = JsonSerializer.Serialize(new RegBackup(e.Name, old, RegistryValueKind.String));
-                action = "Windows varsayılanı geri yüklendi";
-                break;
+                return Change("Windows varsayılanı geri yüklendi", JsonSerializer.Serialize(new RegBackup(e.Name, old, RegistryValueKind.String)),
+                    () => k.SetValue(e.Name, WinlogonDefaults.GetValueOrDefault(e.Name, ""), RegistryValueKind.String));
             }
             case PersistenceKind.Service:
             {
                 using var k = OpenKey(e.Location, writable: true);
-                backup = k.GetValue("Start")?.ToString();
-                k.SetValue("Start", 4, RegistryValueKind.DWord);
+                var rec = Change("Servis devre dışı bırakıldı ve durduruldu", k.GetValue("Start")?.ToString(), () => k.SetValue("Start", 4, RegistryValueKind.DWord));
                 _ = ProcessRunner.RunAsync(Sys("sc.exe"), ["stop", e.Name], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
-                action = "Servis devre dışı bırakıldı ve durduruldu";
-                break;
+                return rec;
             }
             case PersistenceKind.ScheduledTask:
-            {
-                var r = ProcessRunner.RunAsync(Sys("schtasks.exe"), ["/Change", "/TN", e.Name, "/Disable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
-                if (r.ExitCode != 0) throw new InvalidOperationException("Görev devre dışı bırakılamadı: " + (r.StdErr + r.StdOut).Trim());
-                action = "Zamanlanmış görev devre dışı bırakıldı";
-                break;
-            }
+                return Change("Zamanlanmış görev devre dışı bırakıldı", null, () =>
+                {
+                    var r = ProcessRunner.RunAsync(Sys("schtasks.exe"), ["/Change", "/TN", e.Name, "/Disable"], TimeSpan.FromSeconds(30), CancellationToken.None).GetAwaiter().GetResult();
+                    if (r.ExitCode != 0) throw new InvalidOperationException("Görev devre dışı bırakılamadı: " + (r.StdErr + r.StdOut).Trim());
+                });
             case PersistenceKind.StartupFolder:
             {
-                var item = new Quarantine(p).Add(Path.Combine(e.Location, e.Name), "Başlangıç öğesi");
-                backup = item.Id.ToString();
-                action = "Başlangıç klasöründeki dosya karantinaya alındı";
-                break;
+                var item = new Quarantine(p).Add(Path.Combine(e.Location, e.Name), "Başlangıç öğesi"); // the quarantine keeps its own record
+                return Change("Başlangıç klasöründeki dosya karantinaya alındı", item.Id.ToString(), () => { });
             }
             case PersistenceKind.Wmi:
-                backup = RemoveWmiConsumer(e);
-                action = "WMI tüketicisi ve bağlantısı silindi (geri alınamaz)";
-                break;
+                return Change("WMI tüketicisi ve bağlantısı silindi (geri alınamaz)", RemoveWmiConsumer(e), () => { });
             default:
-                action = "Elle kaldırılmalı";
-                break;
+                return new RemovalRecord(Guid.NewGuid(), e, "Elle kaldırılmalı", null, DateTimeOffset.Now);
         }
-
-        var rec = new RemovalRecord(Guid.NewGuid(), e, action, backup, DateTimeOffset.Now);
-        if (action != "Elle kaldırılmalı")
-        {
-            var list = List().ToList();
-            list.Add(rec);
-            Save(list);
-        }
-        return rec;
     }
 
     public void Undo(Guid id)

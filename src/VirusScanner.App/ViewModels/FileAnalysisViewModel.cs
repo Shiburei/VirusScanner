@@ -125,6 +125,7 @@ public sealed partial class FileAnalysisViewModel : ObservableObject
         {
             Status = "Dosya okunamadı: " + e.Message;
         }
+        catch (Exception e) { Status = "Analiz hatayla durdu: " + e.Message; } // started from the context menu, nobody waits for this task
         finally { IsBusy = false; }
     }
 

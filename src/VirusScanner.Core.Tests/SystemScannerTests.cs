@@ -59,6 +59,20 @@ public class SystemScannerReviewFixTests
     }
 
     [Fact]
+    public async Task EngineThatDies_WhileFilesAreTriedOneByOne_IsMarkedFailed_ScanContinues()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        File.WriteAllText(Path.Combine(root, "bad1.exe"), "x");
+        File.WriteAllText(Path.Combine(root, "b.exe"), "y");
+        var dies = new FakeEngine(files => throw (files.Count > 1 ? new IOException("toplu") : new InvalidOperationException("motor öldü"))) { Name = "Dies" };
+        var report = await Scanner(p, [dies, new FakeEngine()]).RunAsync(Custom(root), NoProgress, new PauseGate(), CancellationToken.None);
+        Assert.Equal((EngineStatus.Failed, "motor öldü"), Assert.Single(report.EngineRuns, r => r.Engine == "Dies") is var run ? (run.Status, run.Error) : default);
+        Assert.Single(report.Results, r => r.Verdict == Verdict.Malicious);
+    }
+
+    [Fact]
     public async Task UnlistableFolder_IsReported_AndTheRestIsStillScanned()
     {
         using var t = TestUtil.TempDir();

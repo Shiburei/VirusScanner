@@ -40,6 +40,8 @@ public sealed class SystemScanner(
     internal Func<string, IEnumerable<(string Path, bool IsDir)>>? ListDir { get; init; }
     /// <summary>When the last Flash or Full scan started; the next Flash scan looks at what changed after it.</summary>
     string BaselineFile => Path.Combine(p.Data, "flash-baseline.json");
+    /// <summary>Files that scan could not read or finish. They may never change again, so the next Flash scan looks at them as well.</summary>
+    string LeftOverFile => Path.Combine(p.Data, "flash-leftover.json");
 
     public async Task<ScanReport> RunAsync(ScanRequest req, IProgress<ScanProgress> progress, PauseGate pause, CancellationToken ct)
     {
@@ -57,7 +59,7 @@ public sealed class SystemScanner(
         var detections = new ConcurrentBag<Detection>();
         var hashes = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var hashOnly = new ConcurrentBag<string>();
-        var unreadable = new ConcurrentBag<string>();
+        var unreadable = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // message -> path
         var unlisted = new ConcurrentBag<string>(); // folders
         var incomplete = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase); // message -> path; each engine has its own message
         var excludedByHash = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
@@ -124,7 +126,7 @@ public sealed class SystemScanner(
             var extraDirs = extraQuickDirs?.Invoke() ?? [];
             // ClamAV needs several seconds to load its signatures, so it starts while the targets are collected.
             var starting = Task.Run(() => startFileEngines(req, ct), CancellationToken.None);
-            IReadOnlyList<string> changed = [];
+            IReadOnlyList<string> changed = [], leftOver = req.Kind == ScanKind.Flash ? JsonStore.Load<List<string>>(LeftOverFile, () => []) : [];
             try
             {
                 await Task.WhenAll(
@@ -142,10 +144,11 @@ public sealed class SystemScanner(
             await using (var set = await starting)
             {
                 if (req.Kind == ScanKind.Flash)
-                    engineRuns.Add(new("Şimşek tarama", EngineStatus.Ok, [], null, $"{baseline!.Value.ToLocalTime():dd.MM.yyyy HH:mm} sonrasında değişen {changed.Count:N0} dosya"));
+                    engineRuns.Add(new("Şimşek tarama", EngineStatus.Ok, [], null, $"{baseline!.Value.ToLocalTime():dd.MM.yyyy HH:mm} sonrasında değişen {changed.Count:N0} dosya"
+                        + (leftOver.Count > 0 ? $" ve o taramada okunamayan ya da yarım kalan {leftOver.Count:N0} dosya" : "")));
                 var clean = new CleanCache(p, Time);
                 foreach (var m in set.Missing) engineRuns.Add(new(m.Split(' ')[0], EngineStatus.Skipped, [], null, m));
-                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).Concat(changed).ToList();
+                var extraFiles = processImages.Concat(persistence.Select(x => x.ImagePath).OfType<string>()).Concat(changed).Concat(leftOver).ToList();
                 var targets = ScanTargets.Enumerate(req.Kind, req.CustomRoot, extraFiles, extraDirs, p.Quarantine, onUnlisted: unlisted.Add, list: ListDir);
 
                 // The scan queue holds at most 10,000 files, so it cannot tell the total; a separate pass only counts names.
@@ -212,7 +215,7 @@ public sealed class SystemScanner(
                         }
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                         {
-                            unreadable.Add($"{f}: {e.Message}");
+                            unreadable[$"{f}: {e.Message}"] = f;
                         }
                     }
                 }, pct)).ToList();
@@ -254,7 +257,11 @@ public sealed class SystemScanner(
                 if ((req.Kind is ScanKind.Full or ScanKind.Flash || req.Kind == ScanKind.Quick && baseline is null)
                     && req.Engines.Contains("ClamAV") && req.Engines.Contains("YARA") && set.Missing.Count == 0 && failedEngines.IsEmpty)
                 {
-                    try { JsonStore.Save(BaselineFile, scanStart); }
+                    try
+                    {
+                        JsonStore.Save(LeftOverFile, unreadable.Values.Concat(incomplete.Values).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList()); // first, so that a crash in between loses nothing
+                        JsonStore.Save(BaselineFile, scanStart);
+                    }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the next Flash scan only looks further back
                 }
             }
@@ -320,7 +327,7 @@ public sealed class SystemScanner(
         var scanned = (int)Interlocked.Read(ref done);
         Report(cancelled ? "İptal edildi" : "Bitti");
         return new ScanReport(Guid.NewGuid(), req.Kind, started, DateTimeOffset.Now, nonClean, engineRuns, persistence, [],
-            unreadable.Concat(unlisted).Concat(unchecked200).Concat(incomplete.Keys).OrderBy(x => x).ToList(),
+            unreadable.Keys.Concat(unlisted).Concat(unchecked200).Concat(incomplete.Keys).OrderBy(x => x).ToList(),
             new ScanStats(scanned, (int)Interlocked.Read(ref skipped), Math.Max(0, scanned - nonClean.Select(r => r.Path).Concat(incomplete.Values).Distinct(StringComparer.OrdinalIgnoreCase).Count(hashes.ContainsKey))),
             Cancelled: cancelled);
     }
@@ -346,7 +353,7 @@ public sealed class SystemScanner(
     }
 
     static async Task ScanBatch(IReadOnlyList<IFileEngine> engines, ConcurrentDictionary<string, string> failed, IReadOnlyList<string> files,
-        ConcurrentBag<Detection> detections, ConcurrentBag<string> unreadable, ConcurrentDictionary<string, string> incomplete,
+        ConcurrentBag<Detection> detections, ConcurrentDictionary<string, string> unreadable, ConcurrentDictionary<string, string> incomplete,
         ConcurrentDictionary<string, string> hashes, CleanCache clean, bool skipGaveUp, CancellationToken ct)
     {
         // Side by side: YARA uses the processor while ClamAV waits for the disk.
@@ -361,6 +368,7 @@ public sealed class SystemScanner(
             var batch = e.RemembersClean ? files.Where(NeedsScan).ToList() : files;
             if (batch.Count == 0) return;
             var notClean = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+            void Fail(Exception ex) => failed.TryAdd(e.Name, ex.Message.Length > 0 ? ex.Message : ex.GetType().Name);
             void OnIncomplete(IncompleteScan i)
             {
                 notClean[i.Path] = 0;
@@ -379,7 +387,7 @@ public sealed class SystemScanner(
             catch (Exception ex) when (ex is not (IOException or UnauthorizedAccessException or OperationCanceledException))
             {
                 // Engine itself broke (clamd died, YARA timeout/bad rules): drop it, keep scanning with the others.
-                failed.TryAdd(e.Name, ex.Message.Length > 0 ? ex.Message : ex.GetType().Name);
+                Fail(ex);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -389,8 +397,9 @@ public sealed class SystemScanner(
                     try { foreach (var d in await e.ScanFilesAsync([f], ct, OnIncomplete)) detections.Add(d); }
                     catch (Exception ex2) when (ex2 is IOException or UnauthorizedAccessException)
                     {
-                        if (hashes.TryRemove(f, out _)) unreadable.Add($"{f}: {ex2.Message}");
+                        if (hashes.TryRemove(f, out _)) unreadable[$"{f}: {ex2.Message}"] = f;
                     }
+                    catch (Exception ex2) when (ex2 is not OperationCanceledException) { Fail(ex2); return; }
                 }
             }
         }, ct)));

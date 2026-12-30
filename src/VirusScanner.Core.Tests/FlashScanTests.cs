@@ -76,6 +76,32 @@ public class FlashScanTests
     }
 
     [Fact]
+    public async Task Flash_LooksAgainAtFilesTheLastScanDidNotFinish_UntilItDoes()
+    {
+        using var t = TestUtil.TempDir();
+        var p = new AppPaths(t.File("app"));
+        var root = Directory.CreateDirectory(t.File("scan")).FullName;
+        JsonStore.Save(Path.Combine(p.Data, "flash-baseline.json"), DateTimeOffset.UtcNow);
+        Thread.Sleep(50);
+        foreach (var f in new[] { "limit.exe", "locked.exe", "ok.exe" }) File.WriteAllText(Path.Combine(root, f), f);
+
+        async Task<IEnumerable<string?>> Scan(string[] engines)
+        {
+            var e = new FakeEngine();
+            var s = new SystemScanner(p, new Exclusions(p), (_, _) => Task.FromResult(new FileEngineSet([e], [])), [], null, () => [], () => []) { FlashRoots = [root] };
+            await s.RunAsync(new(ScanKind.Flash, null, engines.ToHashSet()), NoProgress, new PauseGate(), CancellationToken.None);
+            return e.Seen.Select(Path.GetFileName).Order();
+        }
+
+        string[] both = ["ClamAV", "YARA"];
+        using (new FileStream(Path.Combine(root, "locked.exe"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(["limit.exe", "ok.exe"], await Scan(both));
+        Assert.Equal(["limit.exe", "locked.exe"], await Scan(["ClamAV"])); // one engine only, so both stay on the list
+        Assert.Equal(["limit.exe", "locked.exe"], await Scan(both));
+        Assert.Equal(["limit.exe"], await Scan(both));
+    }
+
+    [Fact]
     public async Task Flash_WithoutBaseline_RunsAsQuick_AndACancelledScanSetsNone()
     {
         using var t = TestUtil.TempDir();
